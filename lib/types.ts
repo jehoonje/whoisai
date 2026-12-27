@@ -1,4 +1,4 @@
-export type Phase = "lobby" | "chat" | "meeting" | "eject" | "result";
+export type Phase = "lobby" | "write" | "guess" | "reveal" | "chat" | "meeting" | "eject" | "result";
 
 /** 서버에만 있는 플레이어 정보. isAI와 token은 절대 그대로 내려보내지 않는다. */
 export type Player = {
@@ -14,7 +14,12 @@ export type Player = {
   lastAt?: number;
   /** 라운드별 투표. 플레이어 id 또는 "skip" */
   votes: (string | null)[];
+  /** 댓글 감별. 댓글 id -> 사람이 썼다고 보면 true */
+  guesses: Record<string, boolean>;
 };
+
+/** 감별용 댓글. id가 무작위라 id순으로 보여주면 쓴 순서가 드러나지 않는다. */
+export type Comment = { id: string; round: number; by: string; text: string };
 
 export type Message = { id: string; by: string; text: string; at: number };
 
@@ -30,6 +35,10 @@ export type Room = {
   sealed: boolean;
   players: Player[];
   messages: Message[];
+  comments: Comment[];
+  /** AI 댓글을 부탁한 라운드 수, 댓글을 마감한 라운드 수 */
+  asked: number;
+  dealt: number;
   ejections: Ejection[];
   nextAiAt: number;
   aiCalls: number;
@@ -48,6 +57,9 @@ export type RoomView = {
   players: { id: string; name: string; look: number; x: number; y: number; out: "human" | "ai" | null }[];
   messages: Message[];
   myVote: string | null;
+  myComment: string | null;
+  /** 감별 단계부터 채워진다. human과 fooled는 정답 공개 뒤에만 온다. 누가 썼는지는 끝까지 보내지 않는다. */
+  comments: { id: string; text: string; mine: boolean; guess: boolean | null; human?: boolean; fooled?: number }[];
   ejection?: Ejection;
-  result?: { humans: string[]; found: string[]; survived: boolean };
+  result?: { humans: string[]; found: string[]; survived: boolean; right: number; guessed: number };
 };

@@ -163,9 +163,9 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
         {busy ? "들어가는 중" : "입장하기"}
       </button>
       <ul className="rules">
-        <li>글에 댓글 달듯 수다를 떨어요</li>
-        <li>회의에서 사람 같은 한 명을 투표로 내보내요</li>
-        <li>나도 사람인 걸 들키면 쫓겨나요</li>
+        <li>글에 댓글을 하나씩 써요. 이름은 가려져요</li>
+        <li>댓글마다 AI가 썼는지 사람이 썼는지 맞혀요</li>
+        <li>회의에서 사람 같은 한 명을 내보내요. 나도 들키면 쫓겨나요</li>
       </ul>
       <p className="fine">
         로그인은 없어요. 대화는 AI 답변을 만드는 데 쓰이니 개인정보는 적지 마세요.
@@ -203,7 +203,7 @@ function Lobby({ view }: { view: RoomView | null }) {
   );
 }
 
-const LABEL = { chat: "수다 시간", meeting: "회의 시간", eject: "투표 결과" } as const;
+const LABEL = { write: "댓글 쓰기", guess: "댓글 감별", reveal: "감별 결과", chat: "수다 시간", meeting: "회의 시간", eject: "투표 결과" } as const;
 
 function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) => Promise<boolean>; onLeave: () => void }) {
   const [text, setText] = useState("");
@@ -256,6 +256,13 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
         <article className="post">
           <b>{view.post.author}</b>
           <p>{view.post.text}</p>
+          {view.comments.some((c) => c.human) && (
+            <ul className="clues" aria-label="사람이 쓴 댓글">
+              {view.comments.filter((c) => c.human).map((c) => (
+                <li key={c.id}><mark data-kind="human">사람</mark> {c.text}</li>
+              ))}
+            </ul>
+          )}
         </article>
       )}
 
@@ -292,7 +299,11 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
         </div>
       )}
 
-      {phase === "eject" ? (
+      {phase === "write" ? (
+        <Write key={view.round} view={view} out={!!me.out} send={send} />
+      ) : phase === "guess" || phase === "reveal" ? (
+        <Quiz key={view.round} view={view} send={send} />
+      ) : phase === "eject" ? (
         <Ejected view={view} />
       ) : (
         <>
@@ -317,7 +328,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
           {me.out ? (
             <p className="ghost">쫓겨나서 이제 구경만 할 수 있어요</p>
           ) : (
-            <form className="write" onSubmit={submit}>
+            <form className="composer" onSubmit={submit}>
               <input
                 ref={input}
                 value={text}
@@ -334,6 +345,88 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
         </>
       )}
     </section>
+  );
+}
+
+function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra: object) => Promise<boolean> }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    await send({ write: text });
+    setBusy(false);
+  };
+  return (
+    <div className="scroll">
+      <article className="post big">
+        <b>{view.post.author}</b>
+        <p>{view.post.text}</p>
+      </article>
+      {out ? (
+        <p className="hint">쫓겨나서 댓글은 못 써요. 감별은 같이 할 수 있어요.</p>
+      ) : view.myComment ? (
+        <div className="sent">
+          <p>{view.myComment}</p>
+          <span>댓글을 냈어요. 다른 댓글을 기다려요</span>
+        </div>
+      ) : (
+        <form className="draft" onSubmit={submit}>
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={80} placeholder="댓글 달기" aria-label="댓글" enterKeyHint="send" autoComplete="off" />
+          <button className="primary" disabled={!text.trim() || busy}>댓글 내기</button>
+          <p className="hint">이름 없이 섞여서 공개돼요. 사람이 쓴 댓글인 게 밝혀지면 회의에서 단서가 돼요.</p>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Quiz({ view, send }: { view: RoomView; send: (extra: object) => Promise<boolean> }) {
+  const [mine, setMine] = useState<Record<string, boolean>>({});
+  const open = view.phase === "reveal";
+  const answerOf = (c: RoomView["comments"][number]) => (open ? c.guess : (mine[c.id] ?? c.guess));
+  const quiz = view.comments.filter((c) => !c.mine);
+  const right = quiz.filter((c) => c.guess !== null && c.guess === c.human).length;
+
+  const answer = (id: string, human: boolean) => {
+    const next = { ...mine, [id]: human };
+    setMine(next);
+    send({ guess: next });
+  };
+
+  return (
+    <div className="scroll">
+      <p className="ask">
+        {open ? `${quiz.length}개 중 ${right}개 맞혔어요` : `누가 썼을까요? ${quiz.filter((c) => answerOf(c) !== null).length}/${quiz.length}`}
+      </p>
+      <ul className="quiz">
+        {view.comments.map((c) => {
+          const a = answerOf(c);
+          return (
+            <li key={c.id} data-result={open && !c.mine && a !== null ? (a === c.human ? "right" : "wrong") : undefined}>
+              <p>
+                {c.text}
+                {open && !!c.fooled && <small>{c.fooled}명이 속았어요</small>}
+              </p>
+              {open ? (
+                <div className="answer">
+                  <mark data-kind={c.human ? "human" : "ai"}>{c.human ? "사람" : "AI"}</mark>
+                  <small>{c.mine ? "내 댓글" : a === null ? "안 고름" : a === c.human ? "맞음" : "틀림"}</small>
+                </div>
+              ) : c.mine ? (
+                <small>내 댓글</small>
+              ) : (
+                <div className="pair">
+                  <button aria-pressed={a === false} onClick={() => answer(c.id, false)}>AI</button>
+                  <button aria-pressed={a === true} onClick={() => answer(c.id, true)}>사람</button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -374,13 +467,13 @@ function Ejected({ view }: { view: RoomView }) {
 }
 
 function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onAgain: () => void; onHome: () => void; busy: boolean; onNotice: (s: string) => void }) {
-  const { humans, found, survived } = view.result!;
+  const { humans, found, survived, right, guessed } = view.result!;
   const others = humans.length - 1;
   const title = survived ? "끝까지 안 들켰어요" : "사람인 걸 들켰어요";
   const detail = others === 0 ? "이번 방에 사람은 나 혼자였어요." : `나 말고 숨어 있던 사람 ${others}명 중 ${found.length}명에게 투표했어요.`;
 
   const share = async () => {
-    const text = `whoisai: AI들 틈에서 ${survived ? "끝까지 살아남음" : "사람인 거 들킴"}${others ? `, 숨은 사람 ${others}명 중 ${found.length}명 찾음` : ""}`;
+    const text = `whoisai: AI들 틈에서 ${survived ? "끝까지 살아남음" : "사람인 거 들킴"}${others ? `, 숨은 사람 ${others}명 중 ${found.length}명 찾음` : ""}${guessed ? `, 댓글 감별 ${right}/${guessed}` : ""}`;
     const url = location.origin;
     if (navigator.share) {
       await navigator.share({ text, url }).catch(() => {});
@@ -397,7 +490,10 @@ function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onA
   return (
     <section className="page result">
       <h2>{title}</h2>
-      <p className="lead">{detail}</p>
+      <p className="lead">
+        {detail}
+        {guessed > 0 && <><br />댓글 감별은 {guessed}개 중 {right}개 맞혔어요.</>}
+      </p>
       <div className="faces">
         {view.players.map((p) => {
           const human = humans.includes(p.id);

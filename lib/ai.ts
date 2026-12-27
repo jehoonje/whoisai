@@ -3,6 +3,7 @@ import type { Player, Room } from "./types";
 
 /** 지금 상황: 몇 번째 라운드인지, 회의 중인지 */
 export type Scene = { round: number; meeting: boolean };
+type Note = { name: string; text: string };
 export type Line = { by: string; text: string };
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 80);
@@ -72,6 +73,47 @@ async function ask(prompt: string): Promise<string> {
   return join(data.content);
 }
 
+const hasAI = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
+
+function parse(text: string, speakers: Player[]): Line[] {
+  const list: unknown = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
+  if (!Array.isArray(list)) throw new Error("AI 응답이 배열이 아님");
+  const lines = (list as Partial<Note>[]).flatMap((l) => {
+    const p = speakers.find((s) => s.name === l?.name);
+    return p && typeof l.text === "string" && clean(l.text) ? [{ by: p.id, text: clean(l.text) }] : [];
+  });
+  if (!lines.length) throw new Error("AI 응답이 비어 있음");
+  return lines;
+}
+
+const cast = (speakers: Player[]) => speakers.map((p) => `- ${p.name}: ${p.persona}`).join("\n");
+
+/** 감별용 댓글을 준비된 문장에서 고른다 */
+export function scriptedComments(room: Room, round: number, speakers: Player[]): Line[] {
+  const used = new Set(room.comments.map((c) => c.text));
+  const lines = [...shuffle(GENERIC), ...shuffle(TOPICS[room.topics[round]].lines)].filter((l) => !used.has(l));
+  return speakers.map((p) => ({ by: p.id, text: lines.pop()! }));
+}
+
+/** 감별용 댓글. 남아 있는 AI가 글에 하나씩 쓴다. */
+export async function aiComments(room: Room, round: number, speakers: Player[]): Promise<Line[]> {
+  if (!hasAI()) return scriptedComments(room, round, speakers);
+  try {
+    return parse(
+      await ask(`지금은 글에 첫 댓글을 하나씩 다는 시간이다. 서로의 댓글은 보지 못한다. 이름은 가려지고, 읽는 사람들이 AI가 쓴 건지 맞힌다.
+길이와 말투를 제각각으로 하고, 몇 명은 아주 짧게, 몇 명은 엉뚱한 부분에 꽂힌 것처럼 쓴다. 댓글에 이름은 쓰지 않는다.
+글: ${TOPICS[room.topics[round]].text}
+
+댓글을 쓸 캐릭터 (각각 정확히 한 번씩):
+${cast(speakers)}`),
+      speakers,
+    );
+  } catch (e) {
+    console.error("AI 감별 댓글 생성 실패, 준비된 댓글을 씁니다:", e);
+    return scriptedComments(room, round, speakers);
+  }
+}
+
 export async function aiLines(room: Room, scene: Scene): Promise<Line[]> {
   const out = new Set(room.ejections.map((e) => e.target));
   const alive = room.players.filter((p) => !out.has(p.id));
@@ -83,10 +125,12 @@ export async function aiLines(room: Room, scene: Scene): Promise<Line[]> {
     .slice(0, count)
     .map((s) => s.p);
 
-  if (!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) return scripted(room, speakers, scene, alive);
+  if (!hasAI()) return scripted(room, speakers, scene, alive);
 
   const nameOf = new Map(room.players.map((p) => [p.id, p.name]));
   const now = Date.now();
+  const people = new Set(room.players.filter((p) => !p.isAI).map((p) => p.id));
+  const revealed = room.comments.filter((c) => c.round <= scene.round && people.has(c.by)).map((c) => c.text);
   const log = room.messages
     .filter((m) => m.at <= now)
     .slice(-24)
@@ -101,19 +145,14 @@ export async function aiLines(room: Room, scene: Scene): Promise<Line[]> {
             }
 
 이번에 말할 캐릭터 (각각 정확히 한 번씩):
-${speakers.map((p) => `- ${p.name}: ${p.persona}`).join("\n")}
+${cast(speakers)}
+
+이름을 가린 채 "사람이 썼다"고 밝혀진 댓글(JSON):
+${JSON.stringify(revealed)}
 
 대화 기록(JSON):
 ${JSON.stringify(log)}`;
-    const text = await ask(prompt);
-    const list: unknown = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
-    if (!Array.isArray(list)) throw new Error("AI 응답이 배열이 아님");
-    const lines = list.flatMap((l) => {
-      const p = speakers.find((s) => s.name === l?.name);
-      return p && typeof l.text === "string" && clean(l.text) ? [{ by: p.id, text: clean(l.text) }] : [];
-    });
-    if (!lines.length) throw new Error("AI 응답이 비어 있음");
-    return lines;
+    return parse(await ask(prompt), speakers);
   } catch (e) {
     console.error("AI 댓글 생성 실패, 준비된 댓글을 씁니다:", e);
     return scripted(room, speakers, scene, alive);

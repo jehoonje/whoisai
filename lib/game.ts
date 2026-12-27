@@ -1,38 +1,52 @@
 import { randomBytes } from "node:crypto";
-import { aiLines } from "./ai";
+import { aiComments, aiLines, scriptedComments } from "./ai";
 import { PERSONAS, TOPICS, names, pick, shuffle } from "./content";
 import { createRoom, getRoom, openRooms, updateRoom } from "./store";
 import type { Ejection, Phase, Player, Room, RoomView } from "./types";
 
 const speed = Number(process.env.GAME_SPEED) || 1; // 테스트할 때 시간을 빨리 돌리는 용도
 const LOBBY = 10_000 / speed;
-const CHAT = 50_000 / speed;
-const MEETING = 35_000 / speed;
-const EJECT = 7_000 / speed;
-const CYCLE = CHAT + MEETING + EJECT;
-const ROUNDS = 3;
-const MAX_HUMANS = 5;
-const MAX_AI_CALLS = 30;
+const ROUNDS = 2;
+/** 한 라운드의 순서와 길이(초) */
+const STEPS: [Phase, number][] = [
+  ["write", 30],
+  ["guess", 25],
+  ["reveal", 9],
+  ["chat", 40],
+  ["meeting", 35],
+  ["eject", 7],
+];
+const CYCLE = (STEPS.reduce((sum, [, s]) => sum + s, 0) * 1000) / speed;
+const PLAYERS = 8;
+const MAX_HUMANS = PLAYERS / 2;
+const MAX_AI_CALLS = 24;
 const MAX_MESSAGES = 300;
 const LOOKS = 10;
 
 const id = (n = 6) => randomBytes(n).toString("base64url");
+
+/** 라운드 안에서 한 단계가 끝나는 시각 */
+function endOf(r: Room, round: number, phase: Phase) {
+  let at = r.startAt + round * CYCLE;
+  for (const [name, sec] of STEPS) {
+    at += (sec * 1000) / speed;
+    if (name === phase) break;
+  }
+  return at;
+}
 
 /** 시각만으로 지금 라운드와 단계를 계산한다. */
 export function clock(r: Room, now: number): { phase: Phase; round: number; endsAt: number } {
   if (now < r.startAt || !r.sealed) return { phase: "lobby", round: 0, endsAt: r.startAt };
   const round = Math.floor((now - r.startAt) / CYCLE);
   if (round >= ROUNDS || (r.endAt && now >= r.endAt)) return { phase: "result", round: ROUNDS - 1, endsAt: 0 };
-  const begin = r.startAt + round * CYCLE;
-  if (now < begin + CHAT) return { phase: "chat", round, endsAt: begin + CHAT };
-  if (now < begin + CHAT + MEETING) return { phase: "meeting", round, endsAt: begin + CHAT + MEETING };
-  return { phase: "eject", round, endsAt: begin + CYCLE };
+  const phase = STEPS.find(([name]) => now < endOf(r, round, name))?.[0] ?? "eject";
+  return { phase, round, endsAt: endOf(r, round, phase) };
 }
 
-const meetingEnd = (r: Room, round: number) => r.startAt + round * CYCLE + CHAT + MEETING;
 const isOut = (r: Room, playerId: string) => r.ejections.some((e) => e.target === playerId);
 
-const human = (): Player => ({ id: id(), name: "", look: 0, x: 0, y: 0, isAI: false, token: id(18), votes: [] });
+const human = (): Player => ({ id: id(), name: "", look: 0, x: 0, y: 0, isAI: false, token: id(18), votes: [], guesses: {} });
 
 export async function join() {
   const me = human();
@@ -52,6 +66,9 @@ export async function join() {
     sealed: false,
     players: [me],
     messages: [],
+    comments: [],
+    asked: 0,
+    dealt: 0,
     ejections: [],
     nextAiAt: 0,
     aiCalls: 0,
@@ -62,8 +79,7 @@ export async function join() {
 
 /** 대기가 끝나면 빈자리를 AI로 채우고, 이름·외모·자리를 모두 섞는다. */
 function seal(r: Room) {
-  // 사람이 4~5명이면 정확히 반반. 그보다 적으면 8명이 되도록 AI로 채운다.
-  const total = Math.max(8, r.players.length * 2);
+  const total = PLAYERS;
   const personas = shuffle(PERSONAS);
   while (r.players.length < total) {
     r.players.push({
@@ -94,9 +110,9 @@ function seal(r: Room) {
 
 /** 회의가 끝난 라운드의 표를 센다. AI는 최근 대화에서 이름이 자주 나온 쪽으로 기운다. */
 function resolve(r: Room, round: number): Ejection {
-  const end = meetingEnd(r, round);
+  const end = endOf(r, round, "meeting");
   const alive = r.players.filter((p) => !isOut(r, p.id));
-  const talk = r.messages.filter((m) => m.at > end - MEETING && m.at <= end);
+  const talk = r.messages.filter((m) => m.at > endOf(r, round, "chat") && m.at <= end);
   const votes = alive.flatMap((p) => {
     let to = p.votes[round] ?? null;
     if (p.isAI) {
@@ -121,6 +137,16 @@ function resolve(r: Room, round: number): Ejection {
   return { target: tied || first[0] === "skip" ? null : first[0], votes };
 }
 
+const livingAI = (r: Room) => r.players.filter((p) => p.isAI && !isOut(r, p.id));
+
+/** 댓글을 마감한다. AI 응답이 늦어 빠진 자리는 준비된 댓글로 채운다. */
+function deal(r: Room) {
+  const round = r.dealt++;
+  const wrote = new Set(r.comments.filter((c) => c.round === round).map((c) => c.by));
+  const missing = livingAI(r).filter((p) => !wrote.has(p.id));
+  for (const l of scriptedComments(r, round, missing)) r.comments.push({ id: id(), round, ...l });
+}
+
 /** 화면이 방을 읽을 때마다 불린다. 밀린 진행을 처리하고, AI가 말할 차례면 뒤에서 돌릴 일을 돌려준다. */
 export async function advance(roomId: string): Promise<{ room: Room | null; job?: () => Promise<void> }> {
   let room = (await getRoom(roomId))?.state ?? null;
@@ -129,7 +155,11 @@ export async function advance(roomId: string): Promise<{ room: Room | null; job?
   const pending = (r: Room) => {
     const now = Date.now();
     if (!r.sealed) return now >= r.startAt;
-    return !r.endAt && r.ejections.length < ROUNDS && now >= meetingEnd(r, r.ejections.length);
+    if (r.endAt) return false;
+    return (
+      (r.dealt < ROUNDS && now >= endOf(r, r.dealt, "write")) ||
+      (r.ejections.length < ROUNDS && now >= endOf(r, r.ejections.length, "meeting"))
+    );
   };
   if (pending(room)) {
     room =
@@ -137,12 +167,30 @@ export async function advance(roomId: string): Promise<{ room: Room | null; job?
         if (!pending(r)) return false;
         if (!r.sealed) seal(r);
         while (pending(r)) {
-          r.ejections.push(resolve(r, r.ejections.length));
-          if (r.players.every((p) => p.isAI || isOut(r, p.id))) r.endAt = meetingEnd(r, r.ejections.length - 1) + EJECT;
+          if (r.dealt === r.ejections.length) {
+            deal(r);
+            continue;
+          }
+          const round = r.ejections.length;
+          r.ejections.push(resolve(r, round));
+          if (r.players.every((p) => p.isAI || isOut(r, p.id))) r.endAt = endOf(r, round, "eject");
         }
         return true;
       })) ?? (await getRoom(roomId))?.state ?? null;
     if (!room) return { room };
+  }
+
+  const asking = (r: Room) => {
+    const c = clock(r, Date.now());
+    return c.phase === "write" && r.asked <= c.round;
+  };
+  if (asking(room)) {
+    const claimed = await updateRoom(roomId, (r) => {
+      if (!asking(r)) return false;
+      r.asked = clock(r, Date.now()).round + 1;
+      return true;
+    });
+    return claimed ? { room: claimed, job: () => comment(claimed) } : { room };
   }
 
   const due = (r: Room) => {
@@ -160,6 +208,16 @@ export async function advance(roomId: string): Promise<{ room: Room | null; job?
   });
   if (!claimed) return { room };
   return { room: claimed, job: () => speak(claimed) };
+}
+
+async function comment(snapshot: Room) {
+  const round = snapshot.asked - 1;
+  const lines = await aiComments(snapshot, round, livingAI(snapshot));
+  await updateRoom(snapshot.id, (r) => {
+    if (r.dealt > round) return false; // 이미 마감됐다
+    for (const l of lines) r.comments.push({ id: id(), round, ...l });
+    return true;
+  });
 }
 
 async function speak(snapshot: Room) {
@@ -202,12 +260,34 @@ export function view(r: Room, token: string): RoomView | null {
           })),
     messages: r.messages.filter((m) => m.at <= now).sort((a, b) => a.at - b.at),
     myVote: me.votes[round] ?? null,
+    myComment: r.comments.find((c) => c.round === round && c.by === me.id)?.text ?? null,
+    comments:
+      phase === "lobby" || phase === "write"
+        ? []
+        : r.comments
+            .filter((c) => c.round === round)
+            .sort((a, b) => (a.id < b.id ? -1 : 1))
+            .map((c) => {
+              const human = people.has(c.by);
+              return {
+                id: c.id,
+                text: c.text,
+                mine: c.by === me.id,
+                guess: me.guesses[c.id] ?? null,
+                ...(phase !== "guess" && {
+                  human,
+                  fooled: r.players.filter((p) => c.id in p.guesses && p.guesses[c.id] !== human).length,
+                }),
+              };
+            }),
     ...(phase === "eject" && { ejection: r.ejections[round] }),
     ...(phase === "result" && {
       result: {
         humans: [...people],
         found: [...new Set(me.votes.filter((v): v is string => !!v && people.has(v)))],
         survived: !isOut(r, me.id),
+        guessed: Object.keys(me.guesses).length,
+        right: r.comments.filter((c) => c.id in me.guesses && me.guesses[c.id] === people.has(c.by)).length,
       },
     }),
   };
@@ -215,10 +295,49 @@ export function view(r: Room, token: string): RoomView | null {
 
 const BLOCKED = /https?:|www\.|\.com|\.kr|\d{2,4}[-\s.]?\d{3,4}[-\s.]?\d{4}|[시씨]+[0-9\s]*[발빨벌]|ㅅㅂ|ㅆㅂ|병신|ㅂㅅ|좆|개새끼|느금|섹스|자살/i;
 
+const tidy = (raw: unknown) => (typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, 80) : "");
+const problem = (text: string) =>
+  !text ? "내용을 입력해 주세요" : BLOCKED.test(text) ? "욕설, 링크, 전화번호는 보낼 수 없어요" : null;
+
+/** 감별용 댓글 제출 */
+export async function write(roomId: string, token: string, raw: unknown): Promise<string | null> {
+  const text = tidy(raw);
+  if (problem(text)) return problem(text);
+  let error: string | null = "댓글 시간이 끝났어요";
+  await updateRoom(roomId, (r) => {
+    const me = seat(r, token);
+    const { phase, round } = clock(r, Date.now());
+    if (!me || isOut(r, me.id) || phase !== "write" || r.dealt > round) return false;
+    if (r.comments.some((c) => c.round === round && c.by === me.id)) return false;
+    r.comments.push({ id: id(), round, by: me.id, text });
+    error = null;
+    return true;
+  });
+  return error;
+}
+
+/** 감별 답안. 마감 전까지 몇 번이든 통째로 바꿀 수 있다. */
+export async function guess(roomId: string, token: string, raw: unknown): Promise<string | null> {
+  if (!raw || typeof raw !== "object") return "잘못된 요청";
+  const answers = raw as Record<string, unknown>;
+  let error: string | null = "감별 시간이 끝났어요";
+  await updateRoom(roomId, (r) => {
+    const me = seat(r, token);
+    const { phase, round } = clock(r, Date.now());
+    if (!me || phase !== "guess") return false;
+    for (const c of r.comments) {
+      const a = Object.hasOwn(answers, c.id) ? answers[c.id] : undefined;
+      if (c.round === round && c.by !== me.id && typeof a === "boolean") me.guesses[c.id] = a;
+    }
+    error = null;
+    return true;
+  });
+  return error;
+}
+
 export async function say(roomId: string, token: string, raw: unknown): Promise<string | null> {
-  const text = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, 80) : "";
-  if (!text) return "내용을 입력해 주세요";
-  if (BLOCKED.test(text)) return "욕설, 링크, 전화번호는 보낼 수 없어요";
+  const text = tidy(raw);
+  if (problem(text)) return problem(text);
   let error: string | null = "지금은 말할 수 없어요";
   await updateRoom(roomId, (r) => {
     const me = seat(r, token);
