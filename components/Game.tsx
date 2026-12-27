@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { RoomView } from "@/lib/types";
 import Avatar from "./Avatar";
 import Stage from "./Stage";
@@ -157,7 +158,7 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
           <Avatar key={l} look={l} />
         ))}
       </div>
-      <h1>whoisai</h1>
+      <h1>너 사람이지?</h1>
       <p className="lead">이 방엔 AI가 섞여 있어요.<br />진짜 사람은 누구일까요?</p>
       <button className="primary" onClick={onStart} disabled={busy}>
         {busy ? "들어가는 중" : "입장하기"}
@@ -168,7 +169,8 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
         <li>회의에서 사람 같은 한 명을 내보내요. 나도 들키면 쫓겨나요</li>
       </ul>
       <p className="fine">
-        로그인은 없어요. 대화는 AI 답변을 만드는 데 쓰이니 개인정보는 적지 마세요.
+        만 18세 이상만 입장할 수 있어요. 대화는 AI 서비스로 전송되니 개인정보는 적지 마세요.{" "}
+        <Link href="/guide">이용 안내</Link>
       </p>
     </section>
   );
@@ -473,7 +475,7 @@ function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onA
   const detail = others === 0 ? "이번 방에 사람은 나 혼자였어요." : `나 말고 숨어 있던 사람 ${others}명 중 ${found.length}명에게 투표했어요.`;
 
   const share = async () => {
-    const text = `whoisai: AI들 틈에서 ${survived ? "끝까지 살아남음" : "사람인 거 들킴"}${others ? `, 숨은 사람 ${others}명 중 ${found.length}명 찾음` : ""}${guessed ? `, 댓글 감별 ${right}/${guessed}` : ""}`;
+    const text = `너 사람이지? AI들 틈에서 ${survived ? "끝까지 살아남음" : "사람인 거 들킴"}${others ? `, 숨은 사람 ${others}명 중 ${found.length}명 찾음` : ""}${guessed ? `, 댓글 감별 ${right}/${guessed}` : ""}`;
     const url = location.origin;
     if (navigator.share) {
       await navigator.share({ text, url }).catch(() => {});

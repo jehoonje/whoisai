@@ -130,8 +130,27 @@ h2,
 }
 
 h1 {
-  font-size: 48px;
+  font-size: 44px;
   line-height: 1.1;
+}
+
+a {
+  color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.guide {
+  padding: 16px 20px calc(32px + env(safe-area-inset-bottom));
+}
+
+.guide > a {
+  display: inline-block;
+  padding: 10px 0;
+}
+
+.guide h3 {
+  margin: 22px 0 4px;
+  font-size: 16px;
 }
 
 h2 {

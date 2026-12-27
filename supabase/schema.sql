@@ -13,3 +13,7 @@ comment on table public.whoisai_rooms is 'whoisai: one row per game room, delete
 alter table public.whoisai_rooms enable row level security;
 revoke all on public.whoisai_rooms from anon, authenticated;
 grant select, insert, update, delete on public.whoisai_rooms to service_role;
+
+-- 나중에 다른 정책이 실수로 추가돼도 브라우저 접근은 항상 막는다.
+create policy "whoisai_rooms server only" on public.whoisai_rooms
+  as restrictive for all to anon, authenticated using (false) with check (false);

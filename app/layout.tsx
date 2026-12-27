@@ -11,12 +11,17 @@ const pixel = localFont({
   display: "swap",
 });
 
+const title = "너 사람이지?";
 const description = "AI들 사이에 숨은 진짜 사람을 찾아라. 로그인 없이 바로 시작하는 추리 채팅 게임";
 
+const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+
 export const metadata: Metadata = {
-  title: "whoisai",
+  metadataBase: new URL(host ? `https://${host}` : "http://localhost:3000"),
+  title,
   description,
-  openGraph: { title: "whoisai", description },
+  openGraph: { title, description, siteName: title, locale: "ko_KR", type: "website" },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export const viewport: Viewport = {
