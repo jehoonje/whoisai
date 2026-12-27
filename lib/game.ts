@@ -231,6 +231,7 @@ async function speak(snapshot: Room) {
     let at = Date.now();
     for (const l of lines) {
       at += (900 + Math.random() * 1800 + l.text.length * 70) / speed; // 타자 치는 시간
+      if (r.messages.some((m) => m.by === l.by && m.text === l.text)) continue;
       if (at < c.endsAt) r.messages.push({ id: id(), by: l.by, text: l.text, at });
     }
     return true;
