@@ -371,13 +371,13 @@ export function view(r: Room, token: string): RoomView | null {
 
 const BLOCKED = /https?:|www\.|\.com|\.kr|\d{2,4}[-\s.]?\d{3,4}[-\s.]?\d{4}|[시씨]+[0-9\s]*[발빨벌]|ㅅㅂ|ㅆㅂ|병신|ㅂㅅ|좆|개새끼|느금|섹스|자살/i;
 
-const tidy = (raw: unknown) => (typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, 80) : "");
+const tidy = (raw: unknown, max = 80) => (typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const problem = (text: string) =>
   !text ? "내용을 입력해 주세요" : BLOCKED.test(text) ? "욕설, 링크, 전화번호는 보낼 수 없어요" : null;
 
 /** 감별용 댓글 제출 */
 export async function write(roomId: string, token: string, raw: unknown): Promise<string | null> {
-  const text = tidy(raw);
+  const text = tidy(raw, 150);
   if (problem(text)) return problem(text);
   let error: string | null = "댓글 시간이 끝났어요";
   await updateRoom(roomId, (r) => {

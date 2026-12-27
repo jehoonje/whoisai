@@ -35,7 +35,7 @@ function useVisibleHeight() {
       tallest = Math.max(tallest, vv.height);
       const root = document.documentElement;
       root.style.setProperty("--h", `${vv.height}px`);
-      root.classList.toggle("typing", vv.height < tallest - 140 && document.activeElement?.tagName === "INPUT");
+      root.classList.toggle("typing", vv.height < tallest - 140 && /INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? ""));
       window.scrollTo(0, 0);
     };
     const turn = () => {
@@ -164,7 +164,7 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
         {busy ? "들어가는 중" : "입장하기"}
       </button>
       <ul className="rules">
-        <li><b>1</b> 이름을 가리고 다 같이 댓글을 써요</li>
+        <li><b>1</b> 이름을 가리고 AI인 척 댓글을 써요</li>
         <li><b>2</b> 사람이 쓴 것 같은 댓글만 골라요</li>
         <li><b>3</b> 수다를 떨며 그 말투의 주인을 찾아요</li>
         <li><b>4</b> 투표로 사람을 내보내요</li>
@@ -297,8 +297,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
               <small>동의 {view.agreed.length}/{view.agreeNeed}</small>
             </button>
           )}
-          <b>{view.post.author}</b>
-          <p>{view.post.text}</p>
+          {!view.comments.some((c) => c.human) && <b>수다 시간</b>}
           {view.comments.some((c) => c.human) && (
             <ul className="clues" aria-label="사람이 쓴 댓글">
               {view.comments.filter((c) => c.human).map((c) => (
@@ -306,6 +305,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
               ))}
             </ul>
           )}
+          <Original post={view.post} />
         </article>
       )}
 
@@ -377,7 +377,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 maxLength={80}
-                placeholder={phase === "meeting" ? "누가 수상한지 말해보세요" : "댓글 달기"}
+                placeholder={phase === "meeting" ? "누가 수상한지 말해보세요" : "한마디 하기"}
                 aria-label="메시지"
                 enterKeyHint="send"
                 autoComplete="off"
@@ -388,6 +388,16 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
         </>
       )}
     </section>
+  );
+}
+
+/** 접어둔 원래 글 */
+function Original({ post }: { post: RoomView["post"] }) {
+  return (
+    <details className="original">
+      <summary>{post.author}님의 글 보기</summary>
+      <p>{post.text}</p>
+    </details>
   );
 }
 
@@ -416,9 +426,17 @@ function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra
         </div>
       ) : (
         <form className="draft" onSubmit={submit}>
-          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={80} placeholder="댓글 달기" aria-label="댓글" enterKeyHint="send" autoComplete="off" />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={150} rows={4} placeholder="AI가 쓴 것 같은 댓글 달기" aria-label="댓글" autoComplete="off" />
+          <small>{text.length}/150</small>
           <button className="primary" disabled={!text.trim() || busy}>댓글 내기</button>
-          <p className="hint">이름은 가려져요. 다만 사람이 쓴 댓글이라는 건 밝혀지니, 내 말투가 티 나지 않게 쓰세요.</p>
+          <div className="hint">
+            <b>AI처럼 쓰는 법</b>
+            <ul>
+              <li>글 내용을 요약해서 되돌려주기</li>
+              <li>안 해본 걸 상상해서 묘사하기</li>
+              <li>칭찬이나 응원으로 끝내기</li>
+            </ul>
+          </div>
         </form>
       )}
     </div>
@@ -479,6 +497,7 @@ function Quiz({ view, send }: { view: RoomView; send: (extra: object) => Promise
   return (
     <>
       <div className="scroll">
+        <Original post={view.post} />
         <ul className="picks">
           {view.comments.map((c) => (
             <li key={c.id}>
