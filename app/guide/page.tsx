@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { adClient } from "@/lib/ads";
 
 export const metadata: Metadata = { title: "이용 안내 | 너 사람이지?" };
 
@@ -31,6 +32,17 @@ export default function Guide() {
           AI가 대답할 수 있게 방의 대화와 별명, 사람이 쓴 것으로 밝혀진 댓글을 외부 AI 서비스(Google Gemini 또는 Anthropic Claude)에 보내요.
           그 회사의 정책에 따라 일정 기간 보관되거나 서비스 개선에 쓰일 수 있어요. 게임은 Vercel과 Supabase에서 운영돼요.
         </p>
+
+        {adClient && (
+          <>
+            <h3>광고와 쿠키</h3>
+            <p>
+              시작 화면과 결과 화면에 Google 광고가 나와요. Google을 포함한 제3자 광고 업체는 쿠키를 써서, 이 사이트나 다른 사이트에 방문한 기록을 바탕으로 광고를 보여줘요.
+              맞춤 광고는 <a href="https://adssettings.google.com" target="_blank" rel="noreferrer">Google 광고 설정</a>에서 끌 수 있어요.
+              Google이 정보를 쓰는 방법은 <a href="https://policies.google.com/technologies/partner-sites?hl=ko" target="_blank" rel="noreferrer">Google 안내</a>에 있어요.
+            </p>
+          </>
+        )}
 
         <h3>하면 안 되는 것</h3>
         <p>

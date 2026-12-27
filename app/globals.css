@@ -742,6 +742,26 @@ h2 {
   font-size: 16px;
 }
 
+.ad {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 340px;
+  margin-top: 28px;
+  padding-top: 8px;
+  border-top: 1px solid #c4cfe8;
+}
+
+.ad small {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--soft);
+}
+
+.ad:has(ins[data-ad-status="unfilled"]) {
+  display: none;
+}
+
 /* 단계 설명 */
 .tip {
   position: absolute;

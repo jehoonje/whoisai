@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { RoomView } from "@/lib/types";
+import Ad from "./Ad";
 import Avatar from "./Avatar";
 import Stage from "./Stage";
 
@@ -173,6 +174,7 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
         만 18세 이상만 입장할 수 있어요. 대화는 AI 서비스로 전송되니 개인정보는 적지 마세요.{" "}
         <Link href="/guide">이용 안내</Link>
       </p>
+      <Ad />
     </section>
   );
 }
@@ -691,6 +693,7 @@ function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onA
         <button onClick={share}>결과 공유</button>
         <button onClick={onHome}>처음으로</button>
       </div>
+      <Ad />
     </section>
   );
 }
