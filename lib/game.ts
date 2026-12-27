@@ -144,12 +144,16 @@ function resolve(r: Room, round: number): Ejection {
 
 const livingAI = (r: Room) => r.players.filter((p) => p.isAI && !isOut(r, p.id));
 
-/** 댓글을 마감한다. AI 응답이 늦어 빠진 자리는 준비된 댓글로 채운다. */
-function deal(r: Room) {
-  const round = r.dealt++;
+/** AI가 빠뜨린 댓글을 준비된 댓글로 채운다. */
+function fillComments(r: Room, round: number) {
   const wrote = new Set(r.comments.filter((c) => c.round === round).map((c) => c.by));
   const missing = livingAI(r).filter((p) => !wrote.has(p.id));
   for (const l of scriptedComments(r, round, missing)) r.comments.push({ id: id(), round, ...l });
+}
+
+/** 댓글을 마감한다. */
+function deal(r: Room) {
+  fillComments(r, r.dealt++);
 }
 
 /** 남아 있는 사람이 모두 할 일을 끝냈으면 시간을 기다리지 않는다. */
@@ -251,7 +255,11 @@ async function comment(snapshot: Room) {
   const lines = await aiComments(snapshot, round, livingAI(snapshot));
   await updateRoom(snapshot.id, (r) => {
     if (r.dealt > round) return false; // 이미 마감됐다
-    for (const l of lines) r.comments.push({ id: id(), round, ...l });
+    for (const l of lines) {
+      if (r.comments.some((c) => c.round === round && c.by === l.by)) continue;
+      r.comments.push({ id: id(), round, ...l });
+    }
+    fillComments(r, round);
     return true;
   });
 }
