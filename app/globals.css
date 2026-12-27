@@ -398,7 +398,22 @@ h2 {
   color: var(--soft);
 }
 
+.next {
+  float: right;
+  min-height: 44px;
+  margin-left: 10px;
+  padding: 0 12px;
+  font: 13px var(--pixel), sans-serif;
+}
+
+.next:disabled {
+  background: none;
+  border-color: transparent;
+  color: var(--soft);
+}
+
 .clues {
+  clear: both;
   display: flex;
   gap: 14px;
   overflow-x: auto;

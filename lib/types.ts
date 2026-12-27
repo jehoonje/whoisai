@@ -12,6 +12,8 @@ export type Player = {
   persona?: string;
   talk?: number;
   lastAt?: number;
+  /** 수다를 그만하고 회의로 넘어가자고 누른 라운드 */
+  skip?: number;
   /** 라운드별 투표. 플레이어 id 또는 "skip" */
   votes: (string | null)[];
   /** 댓글 감별. 댓글 id -> 사람이 썼다고 보면 true */
@@ -59,6 +61,7 @@ export type RoomView = {
   players: { id: string; name: string; look: number; x: number; y: number; out: "human" | "ai" | null }[];
   messages: Message[];
   myVote: string | null;
+  mySkip: boolean;
   myComment: string | null;
   /** 감별 단계부터 채워진다. human과 fooled는 정답 공개 뒤에만 온다. 누가 썼는지는 끝까지 보내지 않는다. */
   comments: { id: string; text: string; mine: boolean; guess: boolean | null; human?: boolean; fooled?: number }[];

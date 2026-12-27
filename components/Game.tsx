@@ -250,12 +250,17 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
       <header className="bar">
         <button className="quit" onClick={onLeave}>나가기</button>
         <strong>{LABEL[phase]} <span>{view.round + 1}/{view.rounds}</span></strong>
-        <time data-hurry={left <= 10}>{left}초</time>
+        <time data-hurry={left <= 10}>{left > 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : `${left}초`}</time>
       </header>
 
       {phase === "chat" && <Stage view={view} onPick={mention} />}
       {phase === "chat" && (
         <article className="post">
+          {!me.out && (
+            <button className="next" disabled={view.mySkip} onClick={() => send({ skip: true })}>
+              {view.mySkip ? "기다리는 중" : "회의로 가기"}
+            </button>
+          )}
           <b>{view.post.author}</b>
           <p>{view.post.text}</p>
           {view.comments.some((c) => c.human) && (

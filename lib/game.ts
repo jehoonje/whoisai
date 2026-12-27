@@ -9,22 +9,23 @@ const LOBBY = 10_000 / speed;
 const ROUNDS = 2;
 /** 한 라운드의 순서와 길이(초) */
 const STEPS: [Phase, number][] = [
-  ["write", 30],
-  ["guess", 25],
-  ["reveal", 9],
-  ["chat", 40],
-  ["meeting", 35],
-  ["eject", 7],
+  ["write", 120],
+  ["guess", 120],
+  ["reveal", 15],
+  ["chat", 180],
+  ["meeting", 90],
+  ["eject", 10],
 ];
 const CYCLE = (STEPS.reduce((sum, [, s]) => sum + s, 0) * 1000) / speed;
 const PLAYERS = 8;
 const MAX_HUMANS = PLAYERS / 2;
-const MAX_AI_CALLS = 24;
-const MAX_MESSAGES = 300;
+/** 라운드마다 AI를 부르는 최대 횟수 (감별 댓글 1회는 별도) */
+const AI_CALLS_PER_ROUND = 28;
+const MAX_MESSAGES = 500;
 const LOOKS = 10;
 /** 24시간 동안 진짜 AI를 쓰는 판 수. 넘으면 준비된 댓글로 진행한다. */
 const dailySetting = Number.parseInt(process.env.DAILY_AI_GAMES ?? "", 10);
-const DAILY_AI_GAMES = Number.isNaN(dailySetting) ? 50 : dailySetting;
+const DAILY_AI_GAMES = Number.isNaN(dailySetting) ? 30 : dailySetting;
 
 const id = (n = 6) => randomBytes(n).toString("base64url");
 
@@ -151,10 +152,41 @@ function deal(r: Room) {
   for (const l of scriptedComments(r, round, missing)) r.comments.push({ id: id(), round, ...l });
 }
 
+/** 남아 있는 사람이 모두 할 일을 끝냈으면 시간을 기다리지 않는다. */
+function everyoneDone(r: Room): boolean {
+  const { phase, round } = clock(r, Date.now());
+  const people = r.players.filter((p) => !p.isAI && !isOut(r, p.id));
+  if (!people.length) return false;
+  const comments = r.comments.filter((c) => c.round === round);
+  const wrote = (p: Player) => comments.some((c) => c.by === p.id);
+  if (phase === "write") return people.every(wrote) && livingAI(r).every(wrote);
+  if (phase === "guess") return people.every((p) => comments.every((c) => c.by === p.id || c.id in p.guesses));
+  if (phase === "chat") return people.every((p) => p.skip === round);
+  if (phase === "meeting") return people.every((p) => p.votes[round]);
+  return false;
+}
+
+/** 시작 시각을 당겨서 지금 단계를 바로 끝낸다. */
+function finishPhase(r: Room) {
+  const now = Date.now();
+  r.startAt -= clock(r, now).endsAt - now;
+  r.messages = r.messages.filter((m) => m.at <= now);
+}
+
 /** 화면이 방을 읽을 때마다 불린다. 밀린 진행을 처리하고, AI가 말할 차례면 뒤에서 돌릴 일을 돌려준다. */
 export async function advance(roomId: string): Promise<{ room: Room | null; job?: () => Promise<void> }> {
   let room = (await getRoom(roomId))?.state ?? null;
   if (!room) return { room };
+
+  if (everyoneDone(room)) {
+    room =
+      (await updateRoom(roomId, (r) => {
+        if (!everyoneDone(r)) return false;
+        finishPhase(r);
+        return true;
+      })) ?? (await getRoom(roomId))?.state ?? null;
+    if (!room) return { room };
+  }
 
   const pending = (r: Room) => {
     const now = Date.now();
@@ -201,13 +233,13 @@ export async function advance(roomId: string): Promise<{ room: Room | null; job?
     const now = Date.now();
     const c = clock(r, now);
     const talking = c.phase === "chat" || c.phase === "meeting";
-    return talking && now >= r.nextAiAt && now < c.endsAt - 3000 / speed && r.aiCalls < MAX_AI_CALLS;
+    return talking && now >= r.nextAiAt && now < c.endsAt - 3000 / speed && r.aiCalls < AI_CALLS_PER_ROUND * (c.round + 1);
   };
   if (!due(room)) return { room };
   const claimed = await updateRoom(roomId, (r) => {
     if (!due(r)) return false;
     r.aiCalls++;
-    r.nextAiAt = Date.now() + (6500 + Math.random() * 4000) / speed;
+    r.nextAiAt = Date.now() + (9000 + Math.random() * 5000) / speed;
     return true;
   });
   if (!claimed) return { room };
@@ -228,11 +260,13 @@ async function speak(snapshot: Room) {
   const c = clock(snapshot, Date.now());
   const lines = await aiLines(snapshot, { round: c.round, meeting: c.phase === "meeting" });
   await updateRoom(snapshot.id, (r) => {
+    const now = clock(r, Date.now());
+    if (now.phase !== c.phase || now.round !== c.round) return false; // 그새 다음 단계로 넘어갔다
     let at = Date.now();
     for (const l of lines) {
       at += (900 + Math.random() * 1800 + l.text.length * 70) / speed; // 타자 치는 시간
       if (r.messages.some((m) => m.by === l.by && m.text === l.text)) continue;
-      if (at < c.endsAt) r.messages.push({ id: id(), by: l.by, text: l.text, at });
+      if (at < now.endsAt) r.messages.push({ id: id(), by: l.by, text: l.text, at });
     }
     return true;
   });
@@ -265,6 +299,7 @@ export function view(r: Room, token: string): RoomView | null {
           })),
     messages: r.messages.filter((m) => m.at <= now).sort((a, b) => a.at - b.at),
     myVote: me.votes[round] ?? null,
+    mySkip: me.skip === round,
     myComment: r.comments.find((c) => c.round === round && c.by === me.id)?.text ?? null,
     comments:
       phase === "lobby" || phase === "write"
@@ -361,6 +396,18 @@ export async function say(roomId: string, token: string, raw: unknown): Promise<
     return true;
   });
   return error;
+}
+
+/** 수다를 끝내고 회의로 넘어가기 */
+export async function skip(roomId: string, token: string): Promise<string | null> {
+  await updateRoom(roomId, (r) => {
+    const me = seat(r, token);
+    const { phase, round } = clock(r, Date.now());
+    if (!me || isOut(r, me.id) || phase !== "chat" || me.skip === round) return false;
+    me.skip = round;
+    return true;
+  });
+  return null;
 }
 
 export async function vote(roomId: string, token: string, to: unknown): Promise<string | null> {
