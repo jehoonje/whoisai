@@ -73,7 +73,7 @@ async function ask(prompt: string): Promise<string> {
   return join(data.content);
 }
 
-const hasAI = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
+const hasAI = (room: Room) => room.paid && !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
 
 function parse(text: string, speakers: Player[]): Line[] {
   const list: unknown = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
@@ -97,7 +97,7 @@ export function scriptedComments(room: Room, round: number, speakers: Player[]):
 
 /** 감별용 댓글. 남아 있는 AI가 글에 하나씩 쓴다. */
 export async function aiComments(room: Room, round: number, speakers: Player[]): Promise<Line[]> {
-  if (!hasAI()) return scriptedComments(room, round, speakers);
+  if (!hasAI(room)) return scriptedComments(room, round, speakers);
   try {
     return parse(
       await ask(`지금은 글에 첫 댓글을 하나씩 다는 시간이다. 서로의 댓글은 보지 못한다. 이름은 가려지고, 읽는 사람들이 AI가 쓴 건지 맞힌다.
@@ -125,7 +125,7 @@ export async function aiLines(room: Room, scene: Scene): Promise<Line[]> {
     .slice(0, count)
     .map((s) => s.p);
 
-  if (!hasAI()) return scripted(room, speakers, scene, alive);
+  if (!hasAI(room)) return scripted(room, speakers, scene, alive);
 
   const nameOf = new Map(room.players.map((p) => [p.id, p.name]));
   const now = Date.now();

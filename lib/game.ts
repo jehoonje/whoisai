@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { aiComments, aiLines, scriptedComments } from "./ai";
 import { PERSONAS, TOPICS, names, pick, shuffle } from "./content";
-import { createRoom, getRoom, openRooms, updateRoom } from "./store";
+import { createRoom, getRoom, openRooms, reachedDaily, updateRoom } from "./store";
 import type { Ejection, Phase, Player, Room, RoomView } from "./types";
 
 const speed = Number(process.env.GAME_SPEED) || 1; // 테스트할 때 시간을 빨리 돌리는 용도
@@ -22,6 +22,9 @@ const MAX_HUMANS = PLAYERS / 2;
 const MAX_AI_CALLS = 24;
 const MAX_MESSAGES = 300;
 const LOOKS = 10;
+/** 24시간 동안 진짜 AI를 쓰는 판 수. 넘으면 준비된 댓글로 진행한다. */
+const dailySetting = Number.parseInt(process.env.DAILY_AI_GAMES ?? "", 10);
+const DAILY_AI_GAMES = Number.isNaN(dailySetting) ? 50 : dailySetting;
 
 const id = (n = 6) => randomBytes(n).toString("base64url");
 
@@ -72,6 +75,7 @@ export async function join() {
     ejections: [],
     nextAiAt: 0,
     aiCalls: 0,
+    paid: !(await reachedDaily(DAILY_AI_GAMES)),
   };
   await createRoom(room);
   return { room: room.id, token: me.token! };

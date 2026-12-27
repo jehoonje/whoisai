@@ -4,6 +4,7 @@ import type { Room } from "./types";
  * 방 저장소. SUPABASE_URL과 SUPABASE_SECRET_KEY가 있으면 Supabase를,
  * 없으면 서버 메모리를 쓴다. 메모리는 서버가 여러 대면 공유되지 않으므로 개발용이다.
  */
+const DAY = 24 * 60 * 60 * 1000;
 type Row = { version: number; state: Room };
 
 const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
@@ -47,7 +48,7 @@ export async function getRoom(id: string): Promise<Row | null> {
 }
 
 export async function createRoom(room: Room) {
-  const old = Date.now() - 60 * 60 * 1000;
+  const old = Date.now() - DAY; // 하루 한도를 세야 해서 24시간은 남긴다
   if (url && key) {
     await rest(`rooms?start_at=lt.${old}`, { method: "DELETE" });
     await rest("rooms", { method: "POST", body: JSON.stringify(columns(room, 1)) });
@@ -55,6 +56,14 @@ export async function createRoom(room: Room) {
   }
   for (const [id, raw] of memory) if (JSON.parse(raw).state.startAt < old) memory.delete(id);
   memory.set(room.id, JSON.stringify({ version: 1, state: room }));
+}
+
+/** 최근 24시간 동안 만든 방이 limit개에 닿았는지 */
+export async function reachedDaily(limit: number): Promise<boolean> {
+  if (limit <= 0) return true;
+  const since = Date.now() - DAY;
+  if (url && key) return (await rest(`rooms?start_at=gt.${since}&select=id&limit=${limit}`)).length >= limit;
+  return [...memory.values()].filter((raw) => JSON.parse(raw).state.startAt > since).length >= limit;
 }
 
 export async function openRooms(after: number, maxHumans: number): Promise<string[]> {

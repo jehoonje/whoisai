@@ -42,6 +42,8 @@ export type Room = {
   ejections: Ejection[];
   nextAiAt: number;
   aiCalls: number;
+  /** 하루 한도를 넘긴 방이면 false. AI를 부르지 않고 준비된 댓글만 쓴다. */
+  paid: boolean;
 };
 
 /** 브라우저가 받는 정보 */
