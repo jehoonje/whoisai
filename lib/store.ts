@@ -40,7 +40,7 @@ const columns = (r: Room, version: number) => ({
 
 export async function getRoom(id: string): Promise<Row | null> {
   if (url && key) {
-    const rows = await rest(`rooms?id=eq.${encodeURIComponent(id)}&select=version,state`);
+    const rows = await rest(`whoisai_rooms?id=eq.${encodeURIComponent(id)}&select=version,state`);
     return rows[0] ?? null;
   }
   const raw = memory.get(id);
@@ -50,8 +50,8 @@ export async function getRoom(id: string): Promise<Row | null> {
 export async function createRoom(room: Room) {
   const old = Date.now() - DAY; // 하루 한도를 세야 해서 24시간은 남긴다
   if (url && key) {
-    await rest(`rooms?start_at=lt.${old}`, { method: "DELETE" });
-    await rest("rooms", { method: "POST", body: JSON.stringify(columns(room, 1)) });
+    await rest(`whoisai_rooms?start_at=lt.${old}`, { method: "DELETE" });
+    await rest("whoisai_rooms", { method: "POST", body: JSON.stringify(columns(room, 1)) });
     return;
   }
   for (const [id, raw] of memory) if (JSON.parse(raw).state.startAt < old) memory.delete(id);
@@ -62,13 +62,13 @@ export async function createRoom(room: Room) {
 export async function reachedDaily(limit: number): Promise<boolean> {
   if (limit <= 0) return true;
   const since = Date.now() - DAY;
-  if (url && key) return (await rest(`rooms?start_at=gt.${since}&select=id&limit=${limit}`)).length >= limit;
+  if (url && key) return (await rest(`whoisai_rooms?start_at=gt.${since}&select=id&limit=${limit}`)).length >= limit;
   return [...memory.values()].filter((raw) => JSON.parse(raw).state.startAt > since).length >= limit;
 }
 
 export async function openRooms(after: number, maxHumans: number): Promise<string[]> {
   if (url && key) {
-    const rows = await rest(`rooms?start_at=gt.${after}&humans=lt.${maxHumans}&select=id&order=start_at.asc&limit=5`);
+    const rows = await rest(`whoisai_rooms?start_at=gt.${after}&humans=lt.${maxHumans}&select=id&order=start_at.asc&limit=5`);
     return rows.map((r: { id: string }) => r.id);
   }
   return [...memory.values()]
@@ -84,7 +84,7 @@ export async function updateRoom(id: string, change: (r: Room) => boolean): Prom
     if (!row || !change(row.state)) return null;
     const next = row.version + 1;
     if (url && key) {
-      const saved = await rest(`rooms?id=eq.${encodeURIComponent(id)}&version=eq.${row.version}`, {
+      const saved = await rest(`whoisai_rooms?id=eq.${encodeURIComponent(id)}&version=eq.${row.version}`, {
         method: "PATCH",
         body: JSON.stringify(columns(row.state, next)),
       });
