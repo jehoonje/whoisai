@@ -22,8 +22,8 @@ npm run dev
 
 | 이름 | 용도 |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | AI 댓글 생성. 없으면 준비된 댓글 사용 |
-| `AI_MODEL` | 기본값 `claude-haiku-5-5` 대신 다른 모델을 쓸 때 |
+| `GEMINI_API_KEY` 또는 `ANTHROPIC_API_KEY` | AI 댓글 생성. 둘 다 있으면 Gemini, 없으면 준비된 댓글 사용 |
+| `AI_MODEL` | 기본값(`gemini-3.1-flash-lite` / `claude-haiku-5-5`) 대신 다른 모델을 쓸 때 |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | 방 저장. 배포에서 여러 명이 만나려면 필요 |
 
 Supabase는 SQL Editor에서 `supabase/schema.sql`을 한 번 실행합니다. 키는 서버에서만 씁니다. `NEXT_PUBLIC_`을 붙이지 마세요.
