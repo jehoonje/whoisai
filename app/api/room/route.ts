@@ -5,7 +5,7 @@ export const maxDuration = 30;
 
 export async function POST(req: Request) {
   try {
-    const { room, token, say: text, vote: to, write: comment, guess: answers, skip: done } = await req.json();
+    const { room, token, say: text, vote: to, write: comment, guess: answers, skip: done, guessDone } = await req.json();
     if (typeof room !== "string" || typeof token !== "string") return Response.json({ error: "잘못된 요청" }, { status: 400 });
 
     let error: string | null = null;
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     if (to !== undefined) error = await vote(room, token, to);
 
     if (comment !== undefined) error = await write(room, token, comment);
-    if (answers !== undefined) error = await guess(room, token, answers);
+    if (answers !== undefined) error = await guess(room, token, answers, guessDone === true);
 
     if (done === true) error = await skip(room, token);
 

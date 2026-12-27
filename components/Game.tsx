@@ -165,7 +165,7 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
       </button>
       <ul className="rules">
         <li><b>1</b> 이름을 가리고 다 같이 댓글을 써요</li>
-        <li><b>2</b> 사람이 쓴 댓글을 골라내요</li>
+        <li><b>2</b> 사람이 쓴 것 같은 댓글만 골라요</li>
         <li><b>3</b> 수다를 떨며 그 말투의 주인을 찾아요</li>
         <li><b>4</b> 투표로 사람을 내보내요</li>
       </ul>
@@ -212,13 +212,18 @@ function Lobby({ view }: { view: RoomView | null }) {
   );
 }
 
-const LABEL = { write: "댓글 쓰기", guess: "댓글 감별", reveal: "감별 결과", chat: "수다 시간", meeting: "회의 시간", eject: "투표 결과" } as const;
+const STEPS = [
+  { name: "댓글", phases: ["write"] },
+  { name: "감별", phases: ["guess", "reveal"] },
+  { name: "수다", phases: ["chat"] },
+  { name: "회의", phases: ["meeting", "eject"] },
+];
 
 const TODO = {
   write: "AI가 쓴 것처럼 댓글을 쓰세요",
-  guess: "사람이 쓴 댓글을 골라내세요",
+  guess: "사람이 쓴 것 같은 댓글만 고르세요",
   reveal: "사람이 쓴 댓글의 말투를 기억하세요",
-  chat: "사람 같은 캐릭터를 찾으세요",
+  chat: "떠들며 사람 같은 캐릭터 찾기",
   meeting: "사람 같은 한 명에게 투표하세요",
   eject: "사람을 찾았는지 확인하세요",
 } as const;
@@ -231,7 +236,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
-  const phase = view.phase as keyof typeof LABEL;
+  const phase = view.phase as keyof typeof TODO;
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const me = byId.get(view.me)!;
 
@@ -265,7 +270,14 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
     <section className={`play ${phase}`}>
       <header className="bar">
         <button className="quit" onClick={onLeave}>나가기</button>
-        <strong>{LABEL[phase]} <span>{view.round + 1}/{view.rounds}</span></strong>
+        <div className="steps">
+          <ol>
+            {STEPS.map((s) => (
+              <li key={s.name} aria-current={s.phases.includes(phase) ? "step" : undefined}>{s.name}</li>
+            ))}
+          </ol>
+          <span>{view.rounds}라운드 중 {view.round + 1}</span>
+        </div>
         <time data-hurry={left <= 10}>{left > 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : `${left}초`}</time>
       </header>
 
@@ -274,12 +286,14 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
         <span>{me.out && phase !== "reveal" && phase !== "eject" ? "들켜서 탈락했어요. 구경하는 중이에요" : TODO[phase]}</span>
       </p>
 
+      {(phase === "chat" || phase === "meeting") && !me.out && <Tip key={phase} phase={phase} />}
+
       {phase === "chat" && <Stage view={view} onPick={mention} />}
       {phase === "chat" && (
         <article className="post">
           {!me.out && (
             <button className="next" disabled={view.mySkip} onClick={() => send({ skip: true })}>
-              {view.mySkip ? "기다리는 중" : "회의로 가기"}
+              {view.mySkip ? "기다리는 중" : "투표하러 가기"}
             </button>
           )}
           <b>{view.post.author}</b>
@@ -411,49 +425,121 @@ function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra
 }
 
 function Quiz({ view, send }: { view: RoomView; send: (extra: object) => Promise<boolean> }) {
-  const [mine, setMine] = useState<Record<string, boolean>>({});
-  const open = view.phase === "reveal";
-  const answerOf = (c: RoomView["comments"][number]) => (open ? c.guess : (mine[c.id] ?? c.guess));
   const quiz = view.comments.filter((c) => !c.mine);
-  const right = quiz.filter((c) => c.guess !== null && c.guess === c.human).length;
+  const [picked, setPicked] = useState<string[]>(() => quiz.filter((c) => c.guess).map((c) => c.id));
+  const [busy, setBusy] = useState(false);
+  const locked = view.myGuessDone;
+  const answers = (ids: string[]) => Object.fromEntries(quiz.map((c) => [c.id, ids.includes(c.id)]));
 
-  const answer = (id: string, human: boolean) => {
-    const next = { ...mine, [id]: human };
-    setMine(next);
-    send({ guess: next });
+  if (view.phase === "reveal") {
+    const people = quiz.filter((c) => c.human);
+    const found = people.filter((c) => c.guess).length;
+    const wrong = quiz.filter((c) => c.guess && !c.human).length;
+    return (
+      <div className="scroll">
+        <p className="ask">
+          {people.length ? `사람 댓글 ${people.length}개 중 ${found}개 찾음` : "사람 댓글은 내 것뿐이었어요"}
+          {wrong > 0 && ` / AI에 속음 ${wrong}개`}
+        </p>
+        <ul className="quiz">
+          {[...view.comments]
+            .sort((x, y) => Number(y.human) - Number(x.human))
+            .map((c) => {
+              const note = c.mine ? "내 댓글" : c.human ? (c.guess ? "찾음" : "놓침") : c.guess ? "속음" : "";
+              return (
+                <li key={c.id} data-result={note === "찾음" ? "right" : note === "속음" || note === "놓침" ? "wrong" : undefined}>
+                  <p>
+                    {c.text}
+                    {!!c.fooled && <small>{c.human ? `${c.fooled}명이 AI인 줄 알았어요` : `${c.fooled}명이 사람인 줄 알았어요`}</small>}
+                  </p>
+                  <div className="answer">
+                    <small>{note}</small>
+                    <mark data-kind={c.human ? "human" : "ai"}>{c.human ? "사람" : "AI"}</mark>
+                  </div>
+                </li>
+              );
+            })}
+        </ul>
+      </div>
+    );
+  }
+
+  const toggle = (id: string) => {
+    const next = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+    setPicked(next);
+    send({ guess: answers(next) });
+  };
+  const finish = async () => {
+    setBusy(true);
+    await send({ guess: answers(picked), guessDone: true });
+    setBusy(false);
   };
 
   return (
-    <div className="scroll">
-      <p className="ask">
-        {open ? `${quiz.length}개 중 ${right}개 맞혔어요` : `AI가 썼을까, 사람이 썼을까? ${quiz.filter((c) => answerOf(c) !== null).length}/${quiz.length}`}
-      </p>
-      <ul className="quiz">
-        {view.comments.map((c) => {
-          const a = answerOf(c);
-          return (
-            <li key={c.id} data-result={open && !c.mine && a !== null ? (a === c.human ? "right" : "wrong") : undefined}>
-              <p>
-                {c.text}
-                {open && !!c.fooled && <small>{c.fooled}명이 속았어요</small>}
-              </p>
-              {open ? (
-                <div className="answer">
-                  <mark data-kind={c.human ? "human" : "ai"}>{c.human ? "사람" : "AI"}</mark>
-                  <small>{c.mine ? "내 댓글" : a === null ? "안 고름" : a === c.human ? "맞음" : "틀림"}</small>
-                </div>
-              ) : c.mine ? (
-                <small>내 댓글</small>
-              ) : (
-                <div className="pair">
-                  <button aria-pressed={a === false} onClick={() => answer(c.id, false)}>AI</button>
-                  <button aria-pressed={a === true} onClick={() => answer(c.id, true)}>사람</button>
-                </div>
-              )}
+    <>
+      <div className="scroll">
+        <ul className="picks">
+          {view.comments.map((c) => (
+            <li key={c.id}>
+              <button aria-pressed={picked.includes(c.id)} disabled={c.mine || locked} onClick={() => toggle(c.id)}>
+                <span>{c.text}</span>
+                <small>{c.mine ? "내 댓글" : picked.includes(c.id) ? "사람" : ""}</small>
+              </button>
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      </div>
+      <div className="finish">
+        <button className="primary" onClick={finish} disabled={locked || busy}>
+          {locked ? "다른 사람을 기다리는 중" : picked.length ? `이 ${picked.length}개가 사람이에요` : "사람 댓글이 없는 것 같아요"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+const TIPS = {
+  chat: {
+    title: "수다 시간이에요",
+    lines: ["다 같이 떠들면서 사람 같은 캐릭터를 찾으세요.", "방금 밝혀진 사람 댓글과 말투가 비슷하면 수상해요.", "수다가 끝나면 회의가 열려요. 회의에서는 투표로 한 명을 내보내요."],
+    ok: "수다 떨러 가기",
+  },
+  meeting: {
+    title: "회의 시간이에요",
+    lines: ["누가 사람 같은지 얘기하고 한 명에게 투표하세요.", "표를 가장 많이 받은 캐릭터가 쫓겨나고 정체가 밝혀져요.", "AI들도 투표해요. 내가 뽑히면 탈락이에요."],
+    ok: "투표하러 가기",
+  },
+} as const;
+
+/** 처음 들어온 단계를 설명한다. 한 번 본 설명은 다시 띄우지 않는다. */
+function Tip({ phase }: { phase: keyof typeof TIPS }) {
+  const key = `whoisai-tip-${phase}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return !localStorage.getItem(key);
+    } catch {
+      return true;
+    }
+  });
+  if (!open) return null;
+  const tip = TIPS[phase];
+  const close = () => {
+    try {
+      localStorage.setItem(key, "1");
+    } catch {}
+    setOpen(false);
+  };
+  return (
+    <div className="tip" role="dialog" aria-modal="true" aria-label={tip.title}>
+      <div>
+        <h2>{tip.title}</h2>
+        <ol>
+          {tip.lines.map((l, i) => (
+            <li key={l}><b>{i + 1}</b>{l}</li>
+          ))}
+        </ol>
+        <button className="primary" autoFocus onClick={close}>{tip.ok}</button>
+      </div>
     </div>
   );
 }
@@ -505,13 +591,13 @@ function Ejected({ view }: { view: RoomView }) {
 }
 
 function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onAgain: () => void; onHome: () => void; busy: boolean; onNotice: (s: string) => void }) {
-  const { humans, found, survived, right, guessed } = view.result!;
+  const { humans, found, survived, quiz } = view.result!;
   const others = humans.length - 1;
   const title = survived ? "끝까지 안 들켰어요" : "사람인 걸 들켰어요";
   const detail = others === 0 ? "이번 방에 사람은 나 혼자였어요." : `나 말고 숨어 있던 사람 ${others}명 중 ${found.length}명에게 투표했어요.`;
 
   const share = async () => {
-    const text = `너 사람이지? AI들 틈에서 ${survived ? "끝까지 살아남음" : "사람인 거 들킴"}${others ? `, 숨은 사람 ${others}명 중 ${found.length}명 찾음` : ""}${guessed ? `, 댓글 감별 ${right}/${guessed}` : ""}`;
+    const text = `너 사람이지? AI들 틈에서 ${survived ? "끝까지 살아남음" : "사람인 거 들킴"}${others ? `, 숨은 사람 ${others}명 중 ${found.length}명 찾음` : ""}${quiz.wrong ? `, AI 댓글 ${quiz.wrong}개에 속음` : ""}`;
     const url = location.origin;
     if (navigator.share) {
       await navigator.share({ text, url }).catch(() => {});
@@ -530,7 +616,7 @@ function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onA
       <h2>{title}</h2>
       <p className="lead">
         {detail}
-        {guessed > 0 && <><br />댓글 감별은 {guessed}개 중 {right}개 맞혔어요.</>}
+        {quiz.humans > 0 && <><br />사람 댓글은 {quiz.humans}개 중 {quiz.found}개 찾았어요.</>}
       </p>
       <div className="faces">
         {view.players.map((p) => {

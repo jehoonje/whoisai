@@ -164,7 +164,7 @@ function everyoneDone(r: Room): boolean {
   const comments = r.comments.filter((c) => c.round === round);
   const wrote = (p: Player) => comments.some((c) => c.by === p.id);
   if (phase === "write") return people.every(wrote) && livingAI(r).every(wrote);
-  if (phase === "guess") return people.every((p) => comments.every((c) => c.by === p.id || c.id in p.guesses));
+  if (phase === "guess") return people.every((p) => p.guessDone === round);
   if (phase === "chat") return people.every((p) => p.skip === round);
   if (phase === "meeting") return people.every((p) => p.votes[round]);
   return false;
@@ -308,6 +308,7 @@ export function view(r: Room, token: string): RoomView | null {
     messages: r.messages.filter((m) => m.at <= now).sort((a, b) => a.at - b.at),
     myVote: me.votes[round] ?? null,
     mySkip: me.skip === round,
+    myGuessDone: me.guessDone === round,
     myComment: r.comments.find((c) => c.round === round && c.by === me.id)?.text ?? null,
     comments:
       phase === "lobby" || phase === "write"
@@ -334,8 +335,11 @@ export function view(r: Room, token: string): RoomView | null {
         humans: [...people],
         found: [...new Set(me.votes.filter((v): v is string => !!v && people.has(v)))],
         survived: !isOut(r, me.id),
-        guessed: Object.keys(me.guesses).length,
-        right: r.comments.filter((c) => c.id in me.guesses && me.guesses[c.id] === people.has(c.by)).length,
+        quiz: {
+          humans: r.comments.filter((c) => people.has(c.by) && c.by !== me.id).length,
+          found: r.comments.filter((c) => me.guesses[c.id] && people.has(c.by)).length,
+          wrong: r.comments.filter((c) => me.guesses[c.id] && !people.has(c.by)).length,
+        },
       },
     }),
   };
@@ -365,18 +369,20 @@ export async function write(roomId: string, token: string, raw: unknown): Promis
 }
 
 /** 감별 답안. 마감 전까지 몇 번이든 통째로 바꿀 수 있다. */
-export async function guess(roomId: string, token: string, raw: unknown): Promise<string | null> {
+export async function guess(roomId: string, token: string, raw: unknown, done: boolean): Promise<string | null> {
   if (!raw || typeof raw !== "object") return "잘못된 요청";
   const answers = raw as Record<string, unknown>;
   let error: string | null = "감별 시간이 끝났어요";
   await updateRoom(roomId, (r) => {
     const me = seat(r, token);
     const { phase, round } = clock(r, Date.now());
-    if (!me || phase !== "guess") return false;
+    if (me?.guessDone === round) error = null; // 제출 뒤에 늦게 도착한 선택은 조용히 버린다
+    if (!me || phase !== "guess" || me.guessDone === round) return false;
     for (const c of r.comments) {
       const a = Object.hasOwn(answers, c.id) ? answers[c.id] : undefined;
       if (c.round === round && c.by !== me.id && typeof a === "boolean") me.guesses[c.id] = a;
     }
+    if (done) me.guessDone = round;
     error = null;
     return true;
   });

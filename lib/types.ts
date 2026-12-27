@@ -18,6 +18,8 @@ export type Player = {
   votes: (string | null)[];
   /** 댓글 감별. 댓글 id -> 사람이 썼다고 보면 true */
   guesses: Record<string, boolean>;
+  /** 감별을 끝냈다고 누른 라운드 */
+  guessDone?: number;
 };
 
 /** 감별용 댓글. id가 무작위라 id순으로 보여주면 쓴 순서가 드러나지 않는다. */
@@ -62,9 +64,10 @@ export type RoomView = {
   messages: Message[];
   myVote: string | null;
   mySkip: boolean;
+  myGuessDone: boolean;
   myComment: string | null;
   /** 감별 단계부터 채워진다. human과 fooled는 정답 공개 뒤에만 온다. 누가 썼는지는 끝까지 보내지 않는다. */
   comments: { id: string; text: string; mine: boolean; guess: boolean | null; human?: boolean; fooled?: number }[];
   ejection?: Ejection;
-  result?: { humans: string[]; found: string[]; survived: boolean; right: number; guessed: number };
+  result?: { humans: string[]; found: string[]; survived: boolean; quiz: { found: number; humans: number; wrong: number } };
 };
