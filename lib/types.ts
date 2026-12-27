@@ -25,7 +25,14 @@ export type Player = {
 };
 
 /** 감별용 댓글. id가 무작위라 id순으로 보여주면 쓴 순서가 드러나지 않는다. */
-export type Comment = { id: string; round: number; by: string; text: string };
+export type Comment = {
+  id: string;
+  round: number;
+  by: string;
+  text: string;
+  /** 낸 것으로 보이는 시각. AI는 미리 써두고 이때 낸 척한다 */
+  at: number;
+};
 
 export type Message = { id: string; by: string; text: string; at: number };
 
@@ -70,6 +77,8 @@ export type RoomView = {
   agreeNeed: number;
   myGuessDone: boolean;
   myComment: string | null;
+  /** 지금까지 댓글을 낸 인원. 누가 냈는지는 알려주지 않는다 */
+  wrote: number;
   /** 감별 단계부터 채워진다. human과 fooled는 정답 공개 뒤에만 온다. 누가 썼는지는 끝까지 보내지 않는다. */
   comments: { id: string; text: string; mine: boolean; guess: boolean | null; human?: boolean; fooled?: number }[];
   ejection?: Ejection;

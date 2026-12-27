@@ -18,6 +18,10 @@ const STEPS: [Phase, number][] = [
 ];
 const CYCLE = (STEPS.reduce((sum, [, s]) => sum + s, 0) * 1000) / speed;
 const PLAYERS = 8;
+/** 모두 일찍 써도 댓글 단계는 이만큼은 이어진다 */
+const MIN_WRITE = 60_000 / speed;
+/** 마지막 댓글이 채워진 걸 볼 수 있게 잠깐 멈추는 시간 */
+const BEAT = 2000 / speed;
 const MAX_HUMANS = PLAYERS / 2;
 /** 라운드마다 AI를 부르는 최대 횟수 (감별 댓글 1회는 별도) */
 const AI_CALLS_PER_ROUND = 28;
@@ -148,7 +152,18 @@ const livingAI = (r: Room) => r.players.filter((p) => p.isAI && !isOut(r, p.id))
 function fillComments(r: Room, round: number) {
   const wrote = new Set(r.comments.filter((c) => c.round === round).map((c) => c.by));
   const missing = livingAI(r).filter((p) => !wrote.has(p.id));
-  for (const l of scriptedComments(r, round, missing)) r.comments.push({ id: id(), round, ...l });
+  for (const l of scriptedComments(r, round, missing)) r.comments.push({ id: id(), round, at: Date.now(), ...l });
+}
+
+/** AI 댓글을 낸 시각을 흩뿌린다. 가장 늦은 AI는 최소 시간이 지난 뒤에 낸다. */
+function spreadComments(r: Room, round: number) {
+  const begin = r.startAt + round * CYCLE;
+  const now = Date.now();
+  const mine = shuffle(r.comments.filter((c) => c.round === round && r.players.some((p) => p.isAI && p.id === c.by)));
+  mine.forEach((c, i) => {
+    const sec = i === 0 ? 60 + Math.random() * 15 : 12 + Math.random() * 50;
+    c.at = Math.max(now, begin + (sec * 1000) / speed);
+  });
 }
 
 /** 댓글을 마감한다. */
@@ -178,9 +193,12 @@ function everyoneDone(r: Room): boolean {
   const { phase, round } = clock(r, Date.now());
   const people = r.players.filter((p) => !p.isAI && !isOut(r, p.id));
   if (!people.length) return false;
-  const comments = r.comments.filter((c) => c.round === round);
-  const wrote = (p: Player) => comments.some((c) => c.by === p.id);
-  if (phase === "write") return people.every(wrote) && livingAI(r).every(wrote);
+  if (phase === "write") {
+    const comments = r.comments.filter((c) => c.round === round);
+    const now = Date.now();
+    const begin = r.startAt + round * CYCLE;
+    return now >= begin + MIN_WRITE && living(r).every((p) => comments.some((c) => c.by === p.id && c.at <= now - BEAT));
+  }
   if (phase === "guess") return people.every((p) => p.guessDone === round);
   if (phase === "chat") return agreedNow(r, round).length >= majority(r);
   if (phase === "meeting") return people.every((p) => p.votes[round]);
@@ -274,9 +292,10 @@ async function comment(snapshot: Room) {
     if (r.dealt > round) return false; // 이미 마감됐다
     for (const l of lines) {
       if (r.comments.some((c) => c.round === round && c.by === l.by)) continue;
-      r.comments.push({ id: id(), round, ...l });
+      r.comments.push({ id: id(), round, at: 0, ...l });
     }
     fillComments(r, round);
+    spreadComments(r, round);
     return true;
   });
 }
@@ -334,6 +353,7 @@ export function view(r: Room, token: string): RoomView | null {
     agreeNeed: majority(r),
     myGuessDone: me.guessDone === round,
     myComment: r.comments.find((c) => c.round === round && c.by === me.id)?.text ?? null,
+    wrote: r.comments.filter((c) => c.round === round && c.at <= now).length,
     comments:
       phase === "lobby" || phase === "write"
         ? []
@@ -385,7 +405,7 @@ export async function write(roomId: string, token: string, raw: unknown): Promis
     const { phase, round } = clock(r, Date.now());
     if (!me || isOut(r, me.id) || phase !== "write" || r.dealt > round) return false;
     if (r.comments.some((c) => c.round === round && c.by === me.id)) return false;
-    r.comments.push({ id: id(), round, by: me.id, text });
+    r.comments.push({ id: id(), round, by: me.id, text, at: Date.now() });
     error = null;
     return true;
   });

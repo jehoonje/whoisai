@@ -564,6 +564,32 @@ h2 {
   line-height: 1.55;
 }
 
+.wrote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px dashed #c4cfe8;
+  font-size: 14px;
+}
+
+.wrote span {
+  display: flex;
+  gap: 4px;
+}
+
+.wrote i {
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--line);
+  background: #fff;
+  transition: background-color 0.3s;
+}
+
+.wrote i[data-on="true"] {
+  background: var(--line);
+}
+
 .draft {
   display: grid;
   gap: 10px;

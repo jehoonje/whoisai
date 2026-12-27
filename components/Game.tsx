@@ -404,6 +404,7 @@ function Original({ post }: { post: RoomView["post"] }) {
 function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra: object) => Promise<boolean> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const alive = view.players.filter((p) => !p.out).length;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || busy) return;
@@ -417,12 +418,18 @@ function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra
         <b>{view.post.author}</b>
         <p>{view.post.text}</p>
       </article>
+      <div className="wrote" role="status">
+        <span aria-hidden>
+          {Array.from({ length: alive }, (_, i) => <i key={i} data-on={i < view.wrote} />)}
+        </span>
+        {alive}명 중 {view.wrote}명이 썼어요
+      </div>
       {out ? (
         <p className="hint">쫓겨나서 댓글은 못 써요. 감별은 같이 할 수 있어요.</p>
       ) : view.myComment ? (
         <div className="sent">
           <p>{view.myComment}</p>
-          <span>댓글을 냈어요. 다른 댓글을 기다려요</span>
+          <span>댓글을 냈어요. 다 쓰면 다음으로 넘어가요</span>
         </div>
       ) : (
         <form className="draft" onSubmit={submit}>
