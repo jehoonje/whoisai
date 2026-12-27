@@ -886,6 +886,38 @@ mark[data-kind="human"] {
   background: var(--hot);
 }
 
+.myself {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.myself .avatar {
+  width: 36px;
+  height: 42px;
+}
+
+.myself b {
+  font-family: var(--pixel), sans-serif;
+}
+
+.myself small {
+  display: block;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.tally em {
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-style: normal;
+  font-size: 12px;
+  background: var(--line);
+  color: #fff;
+}
+
 .verdict {
   display: flex;
   flex-direction: column;

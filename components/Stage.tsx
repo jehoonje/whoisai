@@ -48,7 +48,7 @@ export default function Stage({ view, onPick }: { view: RoomView; onPick: (name:
     return () => clearInterval(timer);
   }, []);
 
-  const recent = view.messages.filter((m) => view.now - m.at < 5500).slice(-2);
+  const recent = view.messages.filter((m) => view.now - m.at < 8000).slice(-2);
   const bubbles = recent.filter((m, i) => !recent.slice(i + 1).some((n) => n.by === m.by));
 
   return (
@@ -65,7 +65,7 @@ export default function Stage({ view, onPick }: { view: RoomView; onPick: (name:
             style={{ left: `${(s.x / W) * 100}%`, top: `${(s.y / H) * 100}%` }}
             onClick={() => p.id !== view.me && onPick(p.name)}
           >
-            {p.id === view.me ? "나" : p.name.split(" ")[1]}
+            {p.id === view.me ? `나 ${p.name.split(" ")[1]}` : p.name.split(" ")[1]}
           </button>
         );
       })}

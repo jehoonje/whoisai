@@ -142,7 +142,7 @@ export async function aiLines(room: Room, scene: Scene): Promise<Line[]> {
   const out = new Set(room.ejections.map((e) => e.target));
   const alive = room.players.filter((p) => !out.has(p.id));
   const pool = alive.filter((p) => p.isAI);
-  const count = pick([1, 2, 2, 3]);
+  const count = pick([1, 2, 2]);
   // 사람이 최근에 이름을 부른 AI가 아직 답하지 않았으면 먼저 말하게 한다
   const recent = room.messages.slice(-12);
   const called = (p: Player) => {

@@ -280,7 +280,7 @@ export async function advance(roomId: string): Promise<{ room: Room | null; job?
   const claimed = await updateRoom(roomId, (r) => {
     if (!due(r)) return false;
     r.aiCalls++;
-    r.nextAiAt = Date.now() + (9000 + Math.random() * 5000) / speed;
+    r.nextAiAt = Date.now() + (11000 + Math.random() * 4000) / speed;
     return true;
   });
   if (!claimed) return { room };
@@ -314,10 +314,14 @@ async function speak(snapshot: Room) {
       eager.skip = now.round;
       eager.skipAt = Date.now() + 3000 / speed;
     }
-    let at = Date.now();
+    // 읽을 틈이 있게 앞말과 4.5초 이상 띄운다. 첫 마디는 최소 1.5초만 기다린다.
+    let last = Math.max(0, ...r.messages.map((m) => m.at));
     for (const l of lines) {
-      at += (900 + Math.random() * 1800 + l.text.length * 70) / speed; // 타자 치는 시간
       if (r.messages.some((m) => m.by === l.by && m.text === l.text)) continue;
+      const gap = 4500 + Math.random() * 2500 + l.text.length * 50;
+      const at = Math.max(Date.now() + (1500 + Math.random() * 1500) / speed, last + gap / speed);
+      last = at;
+      r.nextAiAt = Math.max(r.nextAiAt, at + 1500 / speed);
       if (at < now.endsAt) r.messages.push({ id: id(), by: l.by, text: l.text, at });
     }
     return true;

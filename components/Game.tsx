@@ -329,7 +329,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
                   onClick={() => setChoice(p.id)}
                 >
                   <Avatar look={p.look} />
-                  <span>{p.id === view.me ? "나" : p.name}</span>
+                  <span>{p.id === view.me ? `나 (${p.name})` : p.name}</span>
                   {p.out && <em>{p.out === "human" ? "사람" : "AI"}</em>}
                 </button>
               );
@@ -596,8 +596,19 @@ function Ejected({ view }: { view: RoomView }) {
   const mine = target?.id === view.me;
   const kind = !target ? "none" : target.out === "human" ? "human" : "ai";
 
+  const myself = byId.get(view.me)!;
+  const myPick = e.votes.find((v) => v.by === view.me)?.to;
+  const picked = !myPick ? "투표 안 함" : myPick === "skip" ? "기권" : (byId.get(myPick)?.name ?? "");
+
   return (
     <div className="scroll">
+      <div className="myself">
+        <Avatar look={myself.look} />
+        <p>
+          나는 <b>{myself.name}</b>
+          <small>{myself.out && !mine ? "이미 탈락했어요" : `내가 찍은 캐릭터: ${picked}`}</small>
+        </p>
+      </div>
       <div className="verdict" data-kind={kind}>
         {target ? (
           <>
@@ -619,7 +630,10 @@ function Ejected({ view }: { view: RoomView }) {
           <li key={to} data-top={by.length === most} data-me={to === view.me}>
             {byId.has(to) ? <Avatar look={byId.get(to)!.look} /> : <i />}
             <div>
-              <b>{to === "skip" ? "기권" : name(to)}</b>
+              <b>
+                {to === "skip" ? "기권" : to === view.me ? `나 (${myself.name})` : name(to)}
+                {to === myPick && <em>내 투표</em>}
+              </b>
               <span className="meter" style={{ width: `${(by.length / most) * 100}%` }} />
               {to === view.me && <small>{by.map(name).join(", ")}에게 의심받았어요</small>}
             </div>
@@ -666,7 +680,7 @@ function Result({ view, onAgain, onHome, busy, onNotice }: { view: RoomView; onA
           return (
             <div key={p.id} className="face" data-human={human}>
               <Avatar look={p.look} />
-              <span>{p.id === view.me ? "나" : p.name}</span>
+              <span>{p.id === view.me ? `나 (${p.name})` : p.name}</span>
               <em>{human ? "사람" : "AI"}</em>
             </div>
           );
