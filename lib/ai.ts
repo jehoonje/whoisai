@@ -1,29 +1,14 @@
-import { ACCUSE, COMMENT_STYLES, DECOYS, DECOY_STYLE, GENERIC, TOPICS, pick, shuffle } from "./content";
+import { savedComments, savedLines } from "./bank";
+import { type Line, type Saved, type Scene, brainComments, brainLines } from "./brain";
+import { COMMENT_STYLES, DECOYS, DECOY_STYLE, TOPICS, pick, shuffle } from "./content";
 import type { Player, Room } from "./types";
 
-/** 지금 상황: 몇 번째 라운드인지, 회의 중인지 */
-export type Scene = { round: number; meeting: boolean };
+export type { Line, Scene };
 type Note = { name: string; text: string };
-export type Line = { by: string; text: string };
 
 const clean = (s: string, max = 80) => s.replace(/\s+/g, " ").trim().slice(0, max);
 /** 문장 끝 마침표는 AI 티가 가장 많이 나서 지운다. 말줄임표는 남긴다. */
 const casual = (s: string) => clean(s).replace(/(?<!\.)\.(?=\s|$)/g, "").replace(/\s+/g, " ").trim();
-
-/** API 키가 없거나 호출이 실패했을 때 쓰는 준비된 댓글 */
-function scripted(room: Room, speakers: Player[], scene: Scene, alive: Player[]): Line[] {
-  const used = new Set(room.messages.map((m) => m.text));
-  if (scene.meeting) {
-    const talk = shuffle(ACCUSE);
-    return speakers.map((p) => ({ by: p.id, text: talk.pop()!.replace("{n}", pick(alive.filter((o) => o !== p)).name) }));
-  }
-  const topic = shuffle(TOPICS[room.topics[scene.round]].chat.filter((l) => !used.has(l)));
-  const generic = shuffle(GENERIC.filter((l) => !used.has(l)));
-  return speakers.flatMap((p) => {
-    const text = (Math.random() < 0.6 ? topic.pop() : undefined) ?? generic.pop() ?? topic.pop();
-    return text ? [{ by: p.id, text }] : [];
-  });
-}
 
 const SYSTEM = `너는 AI와 사람이 섞여 있다고 모두에게 알린 추리 게임에서 AI 캐릭터들의 말을 쓴다.
 한국 20~30대가 폰으로 대충 친 단톡방 말투로 쓴다. 상담원이나 블로그 댓글처럼 쓰면 실패다.
@@ -65,6 +50,7 @@ async function post(url: string, headers: Record<string, string>, body: object) 
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+  if ([401, 402, 403, 429].includes(res.status)) restUntil = Date.now() + 10 * 60 * 1000;
   if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 300)}`);
   return res.json();
 }
@@ -98,7 +84,15 @@ async function ask(prompt: string, system = SYSTEM, maxTokens = 1000): Promise<s
   return join(data.content);
 }
 
-const hasAI = (room: Room) => room.paid && !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
+/** 크레딧이 떨어지거나 키가 막히면 한동안 부르지 않는다 */
+let restUntil = 0;
+const hasAI = (room: Room) => room.paid && Date.now() > restUntil && !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
+
+const remembered = (load: Promise<Saved[]>) =>
+  load.catch((e): Saved[] => {
+    console.error("모아 둔 문장을 못 읽었습니다:", e);
+    return [];
+  });
 
 function parse(text: string, speakers: Player[], tidy: (s: string) => string = casual): Line[] {
   const list: unknown = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
@@ -122,7 +116,8 @@ export function scriptedComments(room: Room, round: number, speakers: Player[]):
 
 /** 감별용 댓글. 남아 있는 AI가 글에 하나씩 쓴다. */
 export async function aiComments(room: Room, round: number, speakers: Player[]): Promise<Line[]> {
-  if (!hasAI(room)) return scriptedComments(room, round, speakers);
+  const brain = async () => brainComments(room, round, speakers, await remembered(savedComments(room, round)));
+  if (!hasAI(room)) return brain();
   try {
     const decoys = Math.min(speakers.length - 1, pick([1, 1, 2]));
     const styles = shuffle(COMMENT_STYLES);
@@ -133,8 +128,8 @@ export async function aiComments(room: Room, round: number, speakers: Player[]):
     const text = await ask(`${examples}이제 댓글을 달 글:\n${TOPICS[room.topics[round]].text}\n\n댓글을 쓸 캐릭터 (각각 정확히 한 번씩):\n${cards.join("\n")}`, COMMENT_SYSTEM, 2500);
     return parse(text, speakers, (s) => clean(s, 150));
   } catch (e) {
-    console.error("AI 감별 댓글 생성 실패, 준비된 댓글을 씁니다:", e);
-    return scriptedComments(room, round, speakers);
+    console.error("AI 감별 댓글 생성 실패, 알고리즘으로 씁니다:", e);
+    return brain();
   }
 }
 
@@ -156,12 +151,13 @@ export async function aiLines(room: Room, scene: Scene): Promise<Line[]> {
     .slice(0, count)
     .map((s) => s.p);
 
-  if (!hasAI(room)) return scripted(room, speakers, scene, alive);
 
   const nameOf = new Map(room.players.map((p) => [p.id, p.name]));
   const people = new Set(room.players.filter((p) => !p.isAI).map((p) => p.id));
   const own = speakers.map((p) => ({ name: p.name, text: room.comments.findLast((c) => c.by === p.id && c.round <= scene.round)?.text }));
   const revealed = room.comments.filter((c) => c.round <= scene.round && people.has(c.by)).map((c) => c.text);
+  const brain = async () => brainLines(room, scene, speakers, alive, revealed, await remembered(savedLines(room, scene.round, scene.meeting)));
+  if (!hasAI(room)) return brain();
   // 아직 화면에 안 뜬 예약된 말도 넣는다. 빼면 AI가 같은 말을 또 한다.
   const log = [...room.messages]
     .sort((a, b) => a.at - b.at)
@@ -189,7 +185,7 @@ ${JSON.stringify(revealed)}
 ${JSON.stringify(log)}`;
     return parse(await ask(prompt), speakers);
   } catch (e) {
-    console.error("AI 댓글 생성 실패, 준비된 댓글을 씁니다:", e);
-    return scripted(room, speakers, scene, alive);
+    console.error("AI 댓글 생성 실패, 알고리즘으로 씁니다:", e);
+    return brain();
   }
 }

@@ -82,6 +82,7 @@ export async function join() {
     ejections: [],
     nextAiAt: 0,
     aiCalls: 0,
+    v: 2,
     paid: !(await reachedDaily(DAILY_AI_GAMES)),
   };
   await createRoom(room);
@@ -322,7 +323,7 @@ async function speak(snapshot: Room) {
       const at = Math.max(Date.now() + (1500 + Math.random() * 1500) / speed, last + gap / speed);
       last = at;
       r.nextAiAt = Math.max(r.nextAiAt, at + 1500 / speed);
-      if (at < now.endsAt) r.messages.push({ id: id(), by: l.by, text: l.text, at });
+      if (at < now.endsAt) r.messages.push({ id: id(), by: l.by, text: l.text, at, round: now.round, phase: now.phase });
     }
     return true;
   });
@@ -354,7 +355,10 @@ export function view(r: Room, token: string): RoomView | null {
             id, name, look, x, y,
             out: isOut(r, id) ? (isAI ? "ai" : "human") : null,
           })),
-    messages: r.messages.filter((m) => m.at <= now).sort((a, b) => a.at - b.at),
+    messages: r.messages
+      .filter((m) => m.at <= now)
+      .sort((a, b) => a.at - b.at)
+      .map(({ id, by, text, at }) => ({ id, by, text, at })),
     myVote: me.votes[round] ?? null,
     agreed: phase === "chat" ? agreedNow(r, round).map((p) => p.id) : [],
     agreeNeed: majority(r),
@@ -455,7 +459,7 @@ export async function say(roomId: string, token: string, raw: unknown): Promise<
     }
     error = null;
     me.lastAt = now;
-    r.messages.push({ id: id(), by: me.id, text, at: now });
+    r.messages.push({ id: id(), by: me.id, text, at: now, round: clock(r, now).round, phase });
     // 말을 걸었는데 한참 조용하면 어색하니 AI 차례를 당긴다
     if (!r.messages.some((m) => m.at > now)) r.nextAiAt = Math.min(r.nextAiAt, now + 1200);
     return true;

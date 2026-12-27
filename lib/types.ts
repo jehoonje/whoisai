@@ -34,7 +34,7 @@ export type Comment = {
   at: number;
 };
 
-export type Message = { id: string; by: string; text: string; at: number };
+export type Message = { id: string; by: string; text: string; at: number; round?: number; phase?: Phase };
 
 /** 회의 한 번의 결과. target이 null이면 아무도 나가지 않았다. */
 export type Ejection = { target: string | null; votes: { by: string; to: string }[] };
@@ -57,6 +57,9 @@ export type Room = {
   aiCalls: number;
   /** 하루 한도를 넘긴 방이면 false. AI를 부르지 않고 준비된 댓글만 쓴다. */
   paid: boolean;
+  /** 방 구조 버전. 2부터 끝난 뒤 문장을 모을 수 있다 */
+  v?: number;
+  learned?: boolean;
 };
 
 /** 브라우저가 받는 정보 */

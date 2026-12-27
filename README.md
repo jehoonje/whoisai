@@ -29,12 +29,23 @@ npm run dev
 | `DAILY_AI_GAMES` | 24시간 동안 진짜 AI를 쓰는 판 수. 기본값 30. 넘으면 준비된 댓글 사용 |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | 방 저장. 배포에서 여러 명이 만나려면 필요 |
 
-Supabase는 SQL Editor에서 `supabase/schema.sql`을 한 번 실행합니다. 키는 서버에서만 씁니다. `NEXT_PUBLIC_`을 붙이지 마세요.
+Supabase는 SQL Editor에서 `supabase/schema.sql`과 `supabase/lines.sql`을 한 번씩 실행합니다. 키는 서버에서만 씁니다. `NEXT_PUBLIC_`을 붙이지 마세요.
+
+## AI 없이 돌아가는 방식
+
+키가 없거나, 크레딧이 떨어지거나, 하루 한도를 넘으면 `lib/brain.ts`가 말을 고릅니다.
+
+1. 이름을 불리거나 인사, 질문을 받으면 규칙으로 답합니다.
+2. 모아 둔 문장 중 지금 대화와 낱말이 겹치는 것을 고릅니다. 사람을 많이 속인 문장을 더 자주 씁니다.
+3. 없으면 글의 소재로 문장을 만들거나 준비된 말을 씁니다.
+
+끝난 지 20분쯤 지난 방에서 AI 문장만 골라 `whoisai_lines`에 모읍니다 (`lib/bank.ts`). 새 방이 생길 때 뒤에서 돕니다.
 
 ## 구조
 
 - `lib/game.ts`: 규칙, 시간, 투표
 - `lib/ai.ts`: AI 댓글 프롬프트
+- `lib/brain.ts`, `lib/bank.ts`: AI 없이 말하는 알고리즘과 문장 모음
 - `lib/content.ts`: 글 주제, 성격, 별명
 - `lib/store.ts`: 방 저장소
 - `lib/draw.ts`: 도트 방과 캐릭터

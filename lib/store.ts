@@ -13,7 +13,9 @@ const key = process.env.SUPABASE_SECRET_KEY;
 const g = globalThis as unknown as { __rooms?: Map<string, string> };
 const memory = (g.__rooms ??= new Map());
 
-async function rest(path: string, init: RequestInit = {}) {
+export const hasDb = !!(url && key);
+
+export async function rest(path: string, init: RequestInit = {}) {
   const res = await fetch(`${url}/rest/v1/${path}`, {
     ...init,
     cache: "no-store",
@@ -26,7 +28,8 @@ async function rest(path: string, init: RequestInit = {}) {
     },
   });
   if (!res.ok) throw new Error(`Supabase ${res.status}: ${await res.text()}`);
-  return res.json();
+  const body = await res.text();
+  return body ? JSON.parse(body) : null;
 }
 
 const humans = (r: Room) => r.players.filter((p) => !p.isAI).length;
@@ -56,6 +59,19 @@ export async function createRoom(room: Room) {
   }
   for (const [id, raw] of memory) if (JSON.parse(raw).state.startAt < old) memory.delete(id);
   memory.set(room.id, JSON.stringify({ version: 1, state: room }));
+}
+
+/** 끝났는데 아직 문장을 모으지 않은 방. 한 판은 길어야 18분이라 20분 지난 방만 본다. */
+export async function unlearnedRooms(): Promise<string[]> {
+  const ended = Date.now() - (Number(process.env.LEARN_AFTER_MS) || 20 * 60 * 1000);
+  if (url && key) {
+    const rows = await rest(`whoisai_rooms?start_at=lt.${ended}&state->>v=eq.2&state->>learned=is.null&select=id&order=start_at.asc&limit=5`);
+    return rows.map((r: { id: string }) => r.id);
+  }
+  return [...memory.values()]
+    .map((raw) => (JSON.parse(raw) as Row).state)
+    .filter((r) => r.startAt < ended && r.v === 2 && !r.learned)
+    .map((r) => r.id);
 }
 
 /** 최근 24시간 동안 만든 방이 limit개에 닿았는지 */
