@@ -156,6 +156,23 @@ function deal(r: Room) {
   fillComments(r, r.dealt++);
 }
 
+const living = (r: Room) => r.players.filter((p) => !isOut(r, p.id));
+const majority = (r: Room) => Math.floor(living(r).length / 2) + 1;
+const agreedNow = (r: Room, round: number) => living(r).filter((p) => p.skip === round && (p.skipAt ?? 0) <= Date.now());
+
+/** 사람이 동의한 비율만큼 AI도 조금 늦게 따라 동의한다. 그래서 과반이 되려면 사람도 과반쯤 동의해야 한다. */
+function followAgreement(r: Room, round: number) {
+  const people = living(r).filter((p) => !p.isAI);
+  const ais = livingAI(r);
+  const target = Math.round((ais.length * people.filter((p) => p.skip === round).length) / Math.max(1, people.length));
+  const waiting = shuffle(ais.filter((p) => p.skip !== round));
+  for (let n = ais.length - waiting.length; n < target; n++) {
+    const p = waiting.pop()!;
+    p.skip = round;
+    p.skipAt = Date.now() + (2000 + Math.random() * 10000) / speed;
+  }
+}
+
 /** 남아 있는 사람이 모두 할 일을 끝냈으면 시간을 기다리지 않는다. */
 function everyoneDone(r: Room): boolean {
   const { phase, round } = clock(r, Date.now());
@@ -165,7 +182,7 @@ function everyoneDone(r: Room): boolean {
   const wrote = (p: Player) => comments.some((c) => c.by === p.id);
   if (phase === "write") return people.every(wrote) && livingAI(r).every(wrote);
   if (phase === "guess") return people.every((p) => p.guessDone === round);
-  if (phase === "chat") return people.every((p) => p.skip === round);
+  if (phase === "chat") return agreedNow(r, round).length >= majority(r);
   if (phase === "meeting") return people.every((p) => p.votes[round]);
   return false;
 }
@@ -270,6 +287,12 @@ async function speak(snapshot: Room) {
   await updateRoom(snapshot.id, (r) => {
     const now = clock(r, Date.now());
     if (now.phase !== c.phase || now.round !== c.round) return false; // 그새 다음 단계로 넘어갔다
+    // 가끔은 AI가 먼저 동의해서, 처음 누른 쪽이 꼭 사람은 아니게 한다
+    const eager = r.players.find((p) => p.id === lines[0]?.by);
+    if (now.phase === "chat" && eager && Math.random() < 0.1 && livingAI(r).filter((p) => p.skip === now.round).length < 2) {
+      eager.skip = now.round;
+      eager.skipAt = Date.now() + 3000 / speed;
+    }
     let at = Date.now();
     for (const l of lines) {
       at += (900 + Math.random() * 1800 + l.text.length * 70) / speed; // 타자 치는 시간
@@ -307,7 +330,8 @@ export function view(r: Room, token: string): RoomView | null {
           })),
     messages: r.messages.filter((m) => m.at <= now).sort((a, b) => a.at - b.at),
     myVote: me.votes[round] ?? null,
-    mySkip: me.skip === round,
+    agreed: phase === "chat" ? agreedNow(r, round).map((p) => p.id) : [],
+    agreeNeed: majority(r),
     myGuessDone: me.guessDone === round,
     myComment: r.comments.find((c) => c.round === round && c.by === me.id)?.text ?? null,
     comments:
@@ -419,6 +443,7 @@ export async function skip(roomId: string, token: string): Promise<string | null
     const { phase, round } = clock(r, Date.now());
     if (!me || isOut(r, me.id) || phase !== "chat" || me.skip === round) return false;
     me.skip = round;
+    followAgreement(r, round);
     return true;
   });
   return null;

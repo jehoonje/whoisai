@@ -14,6 +14,8 @@ export type Player = {
   lastAt?: number;
   /** 수다를 그만하고 회의로 넘어가자고 누른 라운드 */
   skip?: number;
+  /** AI가 동의 표시를 하는 시각. 바로 따라 누르면 티가 나서 늦춘다 */
+  skipAt?: number;
   /** 라운드별 투표. 플레이어 id 또는 "skip" */
   votes: (string | null)[];
   /** 댓글 감별. 댓글 id -> 사람이 썼다고 보면 true */
@@ -63,7 +65,9 @@ export type RoomView = {
   players: { id: string; name: string; look: number; x: number; y: number; out: "human" | "ai" | null }[];
   messages: Message[];
   myVote: string | null;
-  mySkip: boolean;
+  /** 회의로 넘어가자고 동의한 플레이어와 필요한 인원 */
+  agreed: string[];
+  agreeNeed: number;
   myGuessDone: boolean;
   myComment: string | null;
   /** 감별 단계부터 채워진다. human과 fooled는 정답 공개 뒤에만 온다. 누가 썼는지는 끝까지 보내지 않는다. */

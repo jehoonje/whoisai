@@ -61,6 +61,7 @@ export default function Stage({ view, onPick }: { view: RoomView; onPick: (name:
           <button
             key={p.id}
             className={p.id === view.me ? "tag mine" : "tag"}
+            data-agreed={view.agreed.includes(p.id)}
             style={{ left: `${(s.x / W) * 100}%`, top: `${(s.y / H) * 100}%` }}
             onClick={() => p.id !== view.me && onPick(p.name)}
           >

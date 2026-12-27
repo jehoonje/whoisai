@@ -225,7 +225,7 @@ const TODO = {
   reveal: "사람이 쓴 댓글의 말투를 기억하세요",
   chat: "떠들며 사람 같은 캐릭터 찾기",
   meeting: "사람 같은 한 명에게 투표하세요",
-  eject: "사람을 찾았는지 확인하세요",
+  eject: "투표로 사람을 내보냈을까요?",
 } as const;
 
 function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) => Promise<boolean>; onLeave: () => void }) {
@@ -292,8 +292,9 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
       {phase === "chat" && (
         <article className="post">
           {!me.out && (
-            <button className="next" disabled={view.mySkip} onClick={() => send({ skip: true })}>
-              {view.mySkip ? "기다리는 중" : "투표하러 가기"}
+            <button className="next" disabled={view.agreed.includes(view.me)} onClick={() => send({ skip: true })}>
+              {view.agreed.includes(view.me) ? "동의했어요" : "투표하러 가기"}
+              <small>동의 {view.agreed.length}/{view.agreeNeed}</small>
             </button>
           )}
           <b>{view.post.author}</b>
@@ -501,7 +502,7 @@ function Quiz({ view, send }: { view: RoomView; send: (extra: object) => Promise
 const TIPS = {
   chat: {
     title: "수다 시간이에요",
-    lines: ["다 같이 떠들면서 사람 같은 캐릭터를 찾으세요.", "방금 밝혀진 사람 댓글과 말투가 비슷하면 수상해요.", "수다가 끝나면 회의가 열려요. 회의에서는 투표로 한 명을 내보내요."],
+    lines: ["다 같이 떠들면서 사람 같은 캐릭터를 찾으세요.", "방금 밝혀진 사람 댓글과 말투가 비슷하면 수상해요.", "그다음 회의에서 투표로 한 명을 내보내요. 과반수가 동의하면 일찍 열려요."],
     ok: "수다 떨러 가기",
   },
   meeting: {
@@ -545,47 +546,52 @@ function Tip({ phase }: { phase: keyof typeof TIPS }) {
 }
 
 function Ejected({ view }: { view: RoomView }) {
+  const left = useLeft(view);
   const e = view.ejection;
   if (!e) return <div className="page" />;
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const target = e.target ? byId.get(e.target) : null;
+  const name = (id: string) => (id === view.me ? "나" : (byId.get(id)?.name ?? ""));
   const tally = new Map<string, string[]>();
   for (const v of e.votes) tally.set(v.to, [...(tally.get(v.to) ?? []), v.by]);
-  const name = (id: string) => (id === view.me ? "나" : byId.get(id)?.name);
+  const rows = [...tally].sort((a, b) => b[1].length - a[1].length);
+  const most = rows[0]?.[1].length ?? 0;
+  const top = rows.filter(([, by]) => by.length === most);
+  const mine = target?.id === view.me;
+  const kind = !target ? "none" : target.out === "human" ? "human" : "ai";
+
   return (
-    <div className="page ejected">
-      {target ? (
-        <>
-          <Avatar look={target.look} />
-          <h2>
-            {target.id === view.me ? "나" : target.name}
-            <br />
-            정체는 <mark data-kind={target.out}>{target.out === "human" ? "사람" : "AI"}</mark>
-          </h2>
-          <p className="lead">
-            {target.id === view.me
-              ? "들켰어요! 이제부터 구경만 할 수 있어요."
-              : target.out === "human"
-                ? "숨어 있던 사람을 찾아냈어요!"
-                : "애꿎은 AI를 내보냈어요. 사람은 아직 숨어 있어요."}
-          </p>
-        </>
-      ) : (
-        <>
-          <h2>아무도 나가지 않았어요</h2>
-          <p className="lead">표가 갈렸어요. 사람은 아직 숨어 있어요.</p>
-        </>
-      )}
+    <div className="scroll">
+      <div className="verdict" data-kind={kind}>
+        {target ? (
+          <>
+            <Avatar look={target.look} />
+            <h2>{mine ? "내가 쫓겨났어요" : `${target.name} 쫓겨남`}</h2>
+            <p className="stamp">{kind === "human" ? "사람이었다!" : "AI였다"}</p>
+            <p>{mine ? "사람인 걸 들켰어요. 이제 구경만 할 수 있어요" : kind === "human" ? "숨어 있던 사람을 찾았어요" : "잘못 짚었어요. 사람은 아직 숨어 있어요"}</p>
+          </>
+        ) : (
+          <>
+            <p className="stamp">탈락자 없음</p>
+            <h2>{top.length > 1 ? "표가 똑같이 갈렸어요" : top.length ? "기권이 제일 많았어요" : "아무도 투표하지 않았어요"}</h2>
+            <p>사람은 아직 이 안에 숨어 있어요</p>
+          </>
+        )}
+      </div>
       <ul className="tally">
-        {[...tally]
-          .sort((a, b) => b[1].length - a[1].length)
-          .map(([to, by]) => (
-            <li key={to}>
-              <b>{to === "skip" ? "기권" : name(to)} {by.length}표</b>
-              <span>{by.map(name).join(", ")}</span>
-            </li>
-          ))}
+        {rows.map(([to, by]) => (
+          <li key={to} data-top={by.length === most} data-me={to === view.me}>
+            {byId.has(to) ? <Avatar look={byId.get(to)!.look} /> : <i />}
+            <div>
+              <b>{to === "skip" ? "기권" : name(to)}</b>
+              <span className="meter" style={{ width: `${(by.length / most) * 100}%` }} />
+              {to === view.me && <small>{by.map(name).join(", ")}에게 의심받았어요</small>}
+            </div>
+            <strong>{by.length}표</strong>
+          </li>
+        ))}
       </ul>
+      <p className="hint next-up">{left}초 뒤 {view.round + 1 < view.rounds ? "다음으로 넘어가요" : "최종 결과가 나와요"}</p>
     </div>
   );
 }
