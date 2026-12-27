@@ -127,7 +127,10 @@ export async function aiComments(room: Room, round: number, speakers: Player[]):
     const decoys = Math.min(speakers.length - 1, pick([1, 1, 2]));
     const styles = shuffle(COMMENT_STYLES);
     const cards = shuffle(speakers).map((p, i) => `- ${p.name}: ${i < decoys ? DECOY_STYLE : styles[i % styles.length]}`);
-    const text = await ask(`글:\n${TOPICS[room.topics[round]].text}\n\n댓글을 쓸 캐릭터 (각각 정확히 한 번씩):\n${cards.join("\n")}`, COMMENT_SYSTEM, 2500);
+    // 다른 글에 달린 예시를 보여줘서 문장이 어색해지지 않게 한다
+    const sample = pick(TOPICS.filter((t, i) => i !== room.topics[round] && t.comments.length >= 5));
+    const examples = `말투 예시 (다른 글에 달린 댓글이니 표현을 베끼지 말 것):\n글: ${sample.text}\n${sample.comments.map((c) => `- ${c}`).join("\n")}\n\n---\n\n`;
+    const text = await ask(`${examples}이제 댓글을 달 글:\n${TOPICS[room.topics[round]].text}\n\n댓글을 쓸 캐릭터 (각각 정확히 한 번씩):\n${cards.join("\n")}`, COMMENT_SYSTEM, 2500);
     return parse(text, speakers, (s) => clean(s, 150));
   } catch (e) {
     console.error("AI 감별 댓글 생성 실패, 준비된 댓글을 씁니다:", e);
