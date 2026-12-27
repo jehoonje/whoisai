@@ -5,7 +5,9 @@ import { createRoom, getRoom, openRooms, reachedDaily, updateRoom } from "./stor
 import type { Ejection, Phase, Player, Room, RoomView } from "./types";
 
 const speed = Number(process.env.GAME_SPEED) || 1; // 테스트할 때 시간을 빨리 돌리는 용도
-const LOBBY = 10_000 / speed;
+const LOBBY = 20_000 / speed;
+/** 대기 시간 중 자리가 하나씩 차는 시점(비율) */
+const ARRIVALS = [0, 0.13, 0.22, 0.38, 0.45, 0.61, 0.74, 0.88];
 const ROUNDS = 2;
 /** 한 라운드의 순서와 길이(초) */
 const STEPS: [Phase, number][] = [
@@ -338,6 +340,7 @@ export function view(r: Room, token: string): RoomView | null {
     now,
     endsAt,
     me: me.id,
+    seats: Math.max(r.players.length, ARRIVALS.filter((a) => now >= r.startAt - LOBBY * (1 - a)).length),
     post: { author: post.author, text: post.text },
     // 대기 중에는 목록을 숨긴다. 보이면 먼저 들어온 쪽이 사람인 게 드러난다.
     players:

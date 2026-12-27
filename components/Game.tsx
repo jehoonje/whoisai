@@ -206,8 +206,12 @@ function Lobby({ view }: { view: RoomView | null }) {
         <li><b>찾기</b> AI인 척 숨어 있는 다른 사람을 찾으세요</li>
         <li><b>숨기</b> 내가 사람인 걸 들키지 마세요</li>
       </ul>
-      <p className="lead" role="status">{view && left > 0 ? `${left}초 뒤에 시작해요` : "곧 시작해요"}</p>
-      <p className="fine">사람이 적으면 빈자리는 AI가 채워요. 나 혼자일 수도 있어요.</p>
+      <div className="gather" role="status">
+        <Slots total={8} on={view?.seats ?? 0} />
+        {!view ? "방을 찾는 중이에요" : left > 0 ? `자리가 채워지는 중 ${view.seats}/8` : "곧 시작해요"}
+      </div>
+      {view && left > 0 && <p className="lead">{left}초 뒤에 시작해요</p>}
+      <p className="fine">사람이 적으면 빈자리는 AI가 채워요. 사람이 몇 명인지는 끝나야 알 수 있어요.</p>
     </section>
   );
 }
@@ -401,6 +405,14 @@ function Original({ post }: { post: RoomView["post"] }) {
   );
 }
 
+function Slots({ total, on }: { total: number; on: number }) {
+  return (
+    <span className="slots" aria-hidden>
+      {Array.from({ length: total }, (_, i) => <i key={i} data-on={i < on} />)}
+    </span>
+  );
+}
+
 function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra: object) => Promise<boolean> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -419,9 +431,7 @@ function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra
         <p>{view.post.text}</p>
       </article>
       <div className="wrote" role="status">
-        <span aria-hidden>
-          {Array.from({ length: alive }, (_, i) => <i key={i} data-on={i < view.wrote} />)}
-        </span>
+        <Slots total={alive} on={view.wrote} />
         {alive}명 중 {view.wrote}명이 썼어요
       </div>
       {out ? (

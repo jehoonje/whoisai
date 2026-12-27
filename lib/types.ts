@@ -67,6 +67,8 @@ export type RoomView = {
   now: number;
   endsAt: number;
   me: string;
+  /** 대기 중에 채워진 자리 수. 사람과 AI를 구분하지 않는다 */
+  seats: number;
   post: { author: string; text: string };
   /** out: 나간 사람만 정체가 채워진다 */
   players: { id: string; name: string; look: number; x: number; y: number; out: "human" | "ai" | null }[];

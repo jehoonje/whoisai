@@ -573,12 +573,25 @@ h2 {
   font-size: 14px;
 }
 
-.wrote span {
+.gather {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+
+.gather .slots i {
+  width: 22px;
+  height: 22px;
+}
+
+.slots {
   display: flex;
   gap: 4px;
 }
 
-.wrote i {
+.slots i {
   width: 13px;
   height: 13px;
   border: 1px solid var(--line);
@@ -586,7 +599,7 @@ h2 {
   transition: background-color 0.3s;
 }
 
-.wrote i[data-on="true"] {
+.slots i[data-on="true"] {
   background: var(--line);
 }
 
