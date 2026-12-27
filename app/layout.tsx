@@ -12,7 +12,7 @@ const pixel = localFont({
 });
 
 const title = "너 사람이지?";
-const description = "AI들 사이에 숨은 진짜 사람을 찾아라. 로그인 없이 바로 시작하는 추리 채팅 게임";
+const description = "AI들 틈에 숨은 진짜 사람을 찾아라. 나도 사람인 걸 들키면 탈락! 로그인 없이 바로 시작";
 
 const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
 

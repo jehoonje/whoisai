@@ -159,14 +159,15 @@ function Title({ onStart, busy }: { onStart: () => void; busy: boolean }) {
         ))}
       </div>
       <h1>너 사람이지?</h1>
-      <p className="lead">이 방엔 AI가 섞여 있어요.<br />진짜 사람은 누구일까요?</p>
+      <p className="lead">AI들 틈에 숨은 <mark data-kind="human">진짜 사람</mark>을 찾으세요.<br />나도 사람인 걸 들키면 탈락!</p>
       <button className="primary" onClick={onStart} disabled={busy}>
         {busy ? "들어가는 중" : "입장하기"}
       </button>
       <ul className="rules">
-        <li>글에 댓글을 하나씩 써요. 이름은 가려져요</li>
-        <li>댓글마다 AI가 썼는지 사람이 썼는지 맞혀요</li>
-        <li>회의에서 사람 같은 한 명을 내보내요. 나도 들키면 쫓겨나요</li>
+        <li><b>1</b> 이름을 가리고 다 같이 댓글을 써요</li>
+        <li><b>2</b> 사람이 쓴 댓글을 골라내요</li>
+        <li><b>3</b> 수다를 떨며 그 말투의 주인을 찾아요</li>
+        <li><b>4</b> 투표로 사람을 내보내요</li>
       </ul>
       <p className="fine">
         만 18세 이상만 입장할 수 있어요. 대화는 AI 서비스로 전송되니 개인정보는 적지 마세요.{" "}
@@ -198,14 +199,29 @@ function Lobby({ view }: { view: RoomView | null }) {
           <Avatar key={l} look={l} />
         ))}
       </div>
-      <h2>방에 모이는 중</h2>
-      <p className="lead">{view && left > 0 ? `${left}초 뒤에 시작해요` : "곧 시작해요"}</p>
-      <p className="fine">이름은 방에서 무작위로 정해져요.</p>
+      <h2>
+        당신은 <mark data-kind="human">사람</mark>입니다
+      </h2>
+      <ul className="mission">
+        <li><b>찾기</b> AI인 척 숨어 있는 다른 사람을 찾으세요</li>
+        <li><b>숨기</b> 내가 사람인 걸 들키지 마세요</li>
+      </ul>
+      <p className="lead" role="status">{view && left > 0 ? `${left}초 뒤에 시작해요` : "곧 시작해요"}</p>
+      <p className="fine">사람이 적으면 빈자리는 AI가 채워요. 나 혼자일 수도 있어요.</p>
     </section>
   );
 }
 
 const LABEL = { write: "댓글 쓰기", guess: "댓글 감별", reveal: "감별 결과", chat: "수다 시간", meeting: "회의 시간", eject: "투표 결과" } as const;
+
+const TODO = {
+  write: "AI가 쓴 것처럼 댓글을 쓰세요",
+  guess: "사람이 쓴 댓글을 골라내세요",
+  reveal: "사람이 쓴 댓글의 말투를 기억하세요",
+  chat: "사람 같은 캐릭터를 찾으세요",
+  meeting: "사람 같은 한 명에게 투표하세요",
+  eject: "사람을 찾았는지 확인하세요",
+} as const;
 
 function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) => Promise<boolean>; onLeave: () => void }) {
   const [text, setText] = useState("");
@@ -253,6 +269,11 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
         <time data-hurry={left <= 10}>{left > 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : `${left}초`}</time>
       </header>
 
+      <p className="todo">
+        <mark data-kind={phase === "write" ? "ai" : "human"}>{phase === "write" ? "안 들키기" : "사람 찾기"}</mark>
+        <span>{me.out && phase !== "reveal" && phase !== "eject" ? "들켜서 탈락했어요. 구경하는 중이에요" : TODO[phase]}</span>
+      </p>
+
       {phase === "chat" && <Stage view={view} onPick={mention} />}
       {phase === "chat" && (
         <article className="post">
@@ -275,7 +296,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
 
       {phase === "meeting" && (
         <div className="ballot">
-          <p className="ask">{me.out ? "구경하는 중이에요" : view.myVote ? "투표했어요. 결과를 기다려요" : "누가 진짜 사람일까요?"}</p>
+          {!me.out && view.myVote && <p className="ask">투표했어요. 결과를 기다려요</p>}
           <div className="faces">
             {view.players.map((p) => {
               const off = !!p.out || p.id === view.me || !!me.out || !!view.myVote;
@@ -299,7 +320,7 @@ function Play({ view, send, onLeave }: { view: RoomView; send: (extra: object) =
             <div className="cast">
               <button onClick={() => cast("skip")} disabled={voting}>기권</button>
               <button className="primary" onClick={() => choice && cast(choice)} disabled={!choice || voting}>
-                {choice ? `${byId.get(choice)?.name} 내보내기` : "한 명을 고르세요"}
+                {choice ? `${byId.get(choice)?.name}, 너 사람이지?` : "한 명을 고르세요"}
               </button>
             </div>
           )}
@@ -382,7 +403,7 @@ function Write({ view, out, send }: { view: RoomView; out: boolean; send: (extra
         <form className="draft" onSubmit={submit}>
           <input value={text} onChange={(e) => setText(e.target.value)} maxLength={80} placeholder="댓글 달기" aria-label="댓글" enterKeyHint="send" autoComplete="off" />
           <button className="primary" disabled={!text.trim() || busy}>댓글 내기</button>
-          <p className="hint">이름 없이 섞여서 공개돼요. 사람이 쓴 댓글인 게 밝혀지면 회의에서 단서가 돼요.</p>
+          <p className="hint">이름은 가려져요. 다만 사람이 쓴 댓글이라는 건 밝혀지니, 내 말투가 티 나지 않게 쓰세요.</p>
         </form>
       )}
     </div>
@@ -405,7 +426,7 @@ function Quiz({ view, send }: { view: RoomView; send: (extra: object) => Promise
   return (
     <div className="scroll">
       <p className="ask">
-        {open ? `${quiz.length}개 중 ${right}개 맞혔어요` : `누가 썼을까요? ${quiz.filter((c) => answerOf(c) !== null).length}/${quiz.length}`}
+        {open ? `${quiz.length}개 중 ${right}개 맞혔어요` : `AI가 썼을까, 사람이 썼을까? ${quiz.filter((c) => answerOf(c) !== null).length}/${quiz.length}`}
       </p>
       <ul className="quiz">
         {view.comments.map((c) => {
@@ -455,9 +476,19 @@ function Ejected({ view }: { view: RoomView }) {
             <br />
             정체는 <mark data-kind={target.out}>{target.out === "human" ? "사람" : "AI"}</mark>
           </h2>
+          <p className="lead">
+            {target.id === view.me
+              ? "들켰어요! 이제부터 구경만 할 수 있어요."
+              : target.out === "human"
+                ? "숨어 있던 사람을 찾아냈어요!"
+                : "애꿎은 AI를 내보냈어요. 사람은 아직 숨어 있어요."}
+          </p>
         </>
       ) : (
-        <h2>아무도 나가지 않았어요</h2>
+        <>
+          <h2>아무도 나가지 않았어요</h2>
+          <p className="lead">표가 갈렸어요. 사람은 아직 숨어 있어요.</p>
+        </>
       )}
       <ul className="tally">
         {[...tally]
